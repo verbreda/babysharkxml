@@ -23,11 +23,11 @@ endif()
 
 add_compile_definitions(VERSION=\"${CMAKE_PROJECT_VERSION}\")
 
-# Shared pcap/interface library. It lives next to this checkout; build its
-# tests only when building it standalone.
+# Shared pcap/interface library, vendored as the third_party/pcap_iface_mgr
+# submodule. Build its tests only when building it standalone.
 set(PCAP_IFACE_MGR_BUILD_TESTS OFF CACHE BOOL
     "Build pcap_iface_mgr tests" FORCE)
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../pcap_iface_mgr
+add_subdirectory(third_party/pcap_iface_mgr
                  ${CMAKE_CURRENT_BINARY_DIR}/pcap_iface_mgr)
 
 add_subdirectory(pages)
@@ -75,8 +75,8 @@ DESTINATION "/usr/sbin"
 CONFIGURATIONS Release Debug)
 
 install(CODE
-COMPONENT linapp
-"execute_process(COMMAND ${CMAKE_SOURCE_DIR}/scripts/postinst)")
+    "execute_process(COMMAND ${CMAKE_SOURCE_DIR}/scripts/postinst)"
+    COMPONENT linapp)
 
 # Build debian package
 SET(CPACK_GENERATOR "DEB")

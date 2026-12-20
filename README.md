@@ -35,10 +35,18 @@ The following prerequites must be installed:
 
 Run the `build_all.sh` script to build both the debug and release versions as well as the .deb installer.
 
+The `pcap_iface_mgr` library is vendored as the `third_party/pcap_iface_mgr`
+git submodule. Clone with `git clone --recurse-submodules`, or initialize it in
+an existing checkout with:
+
+```bash
+git submodule update --init --recursive
+```
+
 ## Building and running tests
 
-The packet parser regression tests are built with CTest; no test submodule is
-required:
+The packet parser regression tests are built with CTest; no extra test
+framework is required:
 
 ```bash
 cmake -S . -B build/debug -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON

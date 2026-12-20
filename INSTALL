@@ -2,4 +2,7 @@ To build both release and debug executables as well as the release installer
 (.deb package), run the build_all.sh script. The .deb package is located in the
 build/release folder.
 
+The pcap_iface_mgr dependency is included as a git submodule. If it is not
+already checked out, run `git submodule update --init --recursive` first.
+
 To install on debian, run sudo dpkg -i <path to .deb package>

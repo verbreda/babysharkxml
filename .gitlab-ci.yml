@@ -10,16 +10,16 @@ variables:
 build-job:       # This job runs in the build stage, which runs first.
   stage: build
   script:
-    - echo "Building babyshark with release config..."
+    - echo "Building babysharkxml with release config..."
     - mkdir -p build
     - cd build
     - cmake -DCMAKE_BUILD_TYPE=Release ../
-    - make babyshark
+    - make babysharkxml
     - make package
     - echo "Compile complete."
   artifacts:
     paths:
-      - build/babyshark
+      - build/babysharkxml
       - build/*.deb
 
 deploy-job:      # This job runs in the deploy stage.
