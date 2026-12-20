@@ -35,7 +35,7 @@ SOFTWARE.
 #include "pktstats.h"
 #include "streamlist.h"
 
-#include "pcap_iface_mgr/interface_manager.hpp"
+#include "interface_manager.hpp"
 
 #include <atomic>
 #include <cstdint>

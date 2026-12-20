@@ -3,7 +3,7 @@
 #include "pkt_parser.h"
 #include "pkt_parser_cfg.h"
 #include "pkt_parser_cfg_field.h"
-#include "pcap_iface_mgr/interface_session.hpp"
+#include "interface_session.hpp"
 
 #include <chrono>
 #include <filesystem>
