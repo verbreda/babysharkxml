@@ -24,9 +24,9 @@ SOFTWARE.
 
 #include "page_ifaces.h"
 #include "draw_common.h"
-#include "port.h"
 #include <algorithm>
 #include <cstdio>
+#include <net/if.h>
 #include <string>
 #include <unistd.h>
 
@@ -84,7 +84,7 @@ uint32_t PageIfaces::GetColumnCount(void)
 
 uint32_t PageIfaces::GetRowCount(void)
 {
-    return GetData().Ports.size();
+    return static_cast<uint32_t>(GetData().InterfaceCount());
 }
 
 std::string PageIfaces::GetCellStringData(uint32_t entryIdx,
@@ -92,8 +92,10 @@ std::string PageIfaces::GetCellStringData(uint32_t entryIdx,
     uint32_t col)
 {
     std::string str = "";
-    PortPCAP *pEntry = GetData().Ports[entryIdx];
-    if (pEntry != NULL)
+    const pcap_iface_mgr::InterfaceInfo info = GetData().InterfaceAt(entryIdx);
+    const pcap_iface_mgr::InterfaceSession *pSession =
+        GetData().SessionAt(entryIdx);
+    if ((pSession != nullptr) && !info.name.empty())
     {
         switch (col)
         {
@@ -102,19 +104,23 @@ std::string PageIfaces::GetCellStringData(uint32_t entryIdx,
             break;
 
         case COL_IDX_NAME:
-            str = std::string(pEntry->ifName);
+            str = info.name;
             break;
 
         case COL_IDX_MAC:
-            str = pEntry->macAddress.ToString();
+            str = MACAddress(info.mac.bytes).ToString();
             break;
 
         case COL_IDX_IP:
-            str = pEntry->ipAddress.ToString();
+            str = IPv4Address(info.ipv4.bytes[0],
+                      info.ipv4.bytes[1],
+                      info.ipv4.bytes[2],
+                      info.ipv4.bytes[3])
+                      .ToString();
             break;
 
         case COL_IDX_RX_STATUS:
-            if (pEntry->isActive)
+            if (pSession->capture_active())
             {
                 str = "Active";
             }
@@ -125,7 +131,7 @@ std::string PageIfaces::GetCellStringData(uint32_t entryIdx,
             break;
 
         case COL_IDX_TX_STATUS:
-            if (pEntry->isTxActive)
+            if (pSession->transmit_active())
             {
                 str = "Active";
             }
@@ -148,12 +154,12 @@ uint32_t PageIfaces::GetHeaderCount(void)
     return 1;
 }
 
-ThemeColor PageIfaces::GetCellForeColor(uint32_t entryIdx,
-    uint32_t col)
+ThemeColor PageIfaces::GetCellForeColor(uint32_t entryIdx, uint32_t col)
 {
-    PortPCAP *pEntry = GetData().Ports[entryIdx];
+    const pcap_iface_mgr::InterfaceSession *pSession =
+        GetData().SessionAt(entryIdx);
 
-    if (pEntry != NULL)
+    if (pSession != nullptr)
     {
         switch (col)
         {
@@ -162,7 +168,7 @@ ThemeColor PageIfaces::GetCellForeColor(uint32_t entryIdx,
             break;
 
         case COL_IDX_RX_STATUS:
-            if (pEntry->isActive)
+            if (pSession->capture_active())
             {
                 return THEME_COLOR_ACTIVE_FG;
             }
@@ -173,7 +179,7 @@ ThemeColor PageIfaces::GetCellForeColor(uint32_t entryIdx,
             break;
 
         case COL_IDX_TX_STATUS:
-            if (pEntry->isTxActive)
+            if (pSession->transmit_active())
             {
                 return THEME_COLOR_ACTIVE_FG;
             }
@@ -193,54 +199,56 @@ ThemeColor PageIfaces::GetCellForeColor(uint32_t entryIdx,
 
 void PageIfaces::DrawData()
 {
-    GetData().Ports.LockPortList();
+    GetData().LockInterfaces();
     TableDef::DrawData(m_pWin);
-    GetData().Ports.UnlockPortList();
+    GetData().UnlockInterfaces();
 
     SetThemeColor(THEME_COLOR_HEADER_FG, THEME_COLOR_PRIMARY_BG);
     char status[256];
-    const uint32_t selectedPort = GetData().Ports.SelectedIdx();
+    const uint32_t selectedPort = GetData().SelectedIdx();
     bool hasSelection = false;
     uint64_t oversized = 0;
-    uint64_t truncated = 0;
     uint64_t rejected = 0;
     uint64_t rxPackets = 0;
     uint64_t rxBytes = 0;
     uint64_t rxBitsPerSecond = 0;
     std::string interfaceName;
-    GetData().Ports.LockPortList();
-    if (selectedPort < GetData().Ports.size())
+    GetData().LockInterfaces();
+    if (selectedPort < GetData().InterfaceCount())
     {
-        PortPCAP *port = GetData().Ports.at(selectedPort);
-        if (port != nullptr)
+        const pcap_iface_mgr::InterfaceInfo info =
+            GetData().InterfaceAt(selectedPort);
+        const pcap_iface_mgr::InterfaceSession *pSession =
+            GetData().SessionAt(selectedPort);
+        if ((pSession != nullptr) && !info.name.empty())
         {
+            const pcap_iface_mgr::PacketStats &sessionStats =
+                pSession->stats();
             hasSelection = true;
-            interfaceName = port->ifName;
-            oversized = port->oversizedPacketCount.load();
-            truncated = port->truncatedPacketCount.load();
-            rejected = port->parserRejectedPacketCount.load();
-            rxPackets = port->RxStats.TotalPkts();
-            rxBytes = port->RxStats.TotalDataBytes();
-            rxBitsPerSecond = port->RxStats.DataBandwidth();
+            interfaceName = info.name;
+            oversized = sessionStats.rx_oversize_packets();
+            rejected = GetData().ParserRejectedPkts(selectedPort);
+            rxPackets = sessionStats.total_rx_packets();
+            rxBytes = sessionStats.total_rx_bytes();
+            rxBitsPerSecond = sessionStats.rx_bits_per_second();
         }
     }
-    GetData().Ports.UnlockPortList();
+    GetData().UnlockInterfaces();
 
     if (hasSelection)
     {
         snprintf(status, sizeof(status),
-            "[Space] RX [R]eload [F]ilter | %s rx=%llu pkts/%lluB %llubps over=%llu trunc=%llu reject=%llu",
+            "[Space] RX [R]eload [F]ilter | %s rx=%llu pkts/%lluB %llubps over=%llu reject=%llu",
             interfaceName.c_str(),
             static_cast<unsigned long long>(rxPackets),
             static_cast<unsigned long long>(rxBytes),
             static_cast<unsigned long long>(rxBitsPerSecond),
             static_cast<unsigned long long>(oversized),
-            static_cast<unsigned long long>(truncated),
             static_cast<unsigned long long>(rejected));
     }
     else
     {
-        const std::string queryError = GetData().Ports.LastQueryError();
+        const std::string queryError = GetData().LastQueryError();
         if (!queryError.empty())
         {
             snprintf(status, sizeof(status),
@@ -277,7 +285,7 @@ bool PageIfaces::OnMouseEvent(MEVENT event)
         int32_t idx = GetEntryByRow((uint32_t)event.y);
         if (idx >= 0)
         {
-            GetData().Ports.SetSelectedIdx((uint32_t)idx);
+            GetData().SetSelectedIdx((uint32_t)idx);
             return true;
         }
     }
@@ -286,7 +294,7 @@ bool PageIfaces::OnMouseEvent(MEVENT event)
         int32_t idx = GetEntryByRow((uint32_t)event.y);
         if (idx >= 0)
         {
-            GetData().Ports.SetSelectedIdx((uint32_t)idx);
+            GetData().SetSelectedIdx((uint32_t)idx);
             return OnKeyPress(' ');
         }
     }
@@ -295,7 +303,7 @@ bool PageIfaces::OnMouseEvent(MEVENT event)
 
 bool PageIfaces::OnKeyPress(int ch)
 {
-    uint32_t selectedPort = GetData().Ports.SelectedIdx();
+    uint32_t selectedPort = GetData().SelectedIdx();
 
     char tmpStr[128];
 
@@ -309,62 +317,64 @@ bool PageIfaces::OnKeyPress(int ch)
         else
         {
             ErrorMsg("Unable to reload interfaces: %s",
-                GetData().Ports.LastQueryError().c_str());
+                GetData().LastQueryError().c_str());
         }
         break;
 
     case ' ':
-        if (selectedPort < GetData().Ports.size())
+        if (selectedPort < GetData().InterfaceCount())
         {
-            if (GetData().Ports.at(selectedPort)->isActive)
+            const pcap_iface_mgr::InterfaceSession *pSession =
+                GetData().SessionAt(selectedPort);
+            if ((pSession != nullptr) && pSession->capture_active())
             {
-                GetData().Ports.at(selectedPort)->PortClose();
+                GetData().CloseInterface(selectedPort);
             }
             else
             {
-                GetData().Ports.at(selectedPort)->PortOpen();
+                GetData().OpenInterface(selectedPort);
             }
         }
         return true;
         break;
 
     case KEY_HOME:
-        GetData().Ports.Home();
+        GetData().Home();
         return true;
         break;
 
     case KEY_END:
-        GetData().Ports.End();
+        GetData().End();
         return true;
         break;
 
     case KEY_UP:
-        GetData().Ports.LineUp();
+        GetData().LineUp();
         return true;
         break;
 
     case KEY_DOWN:
-        GetData().Ports.LineDown();
+        GetData().LineDown();
         return true;
         break;
 
     case 'F':
-        if (selectedPort < GetData().Ports.size())
+        if (selectedPort < GetData().InterfaceCount())
         {
             SetThemeColor(THEME_COLOR_NORMAL_FG, THEME_COLOR_PRIMARY_BG);
             if (STATUS_OK == InputStr("Set capture filter: ", tmpStr, 64))
             {
-
-                if (GetData()
-                        .Ports.at(selectedPort)
-                        ->SetCaptureFilter(tmpStr) == STATUS_ERROR)
+                const pcap_iface_mgr::InterfaceSession *pSession =
+                    GetData().SessionAt(selectedPort);
+                if (GetData().SetCaptureFilter(selectedPort, tmpStr) ==
+                    STATUS_ERROR)
                 {
                     ErrorMsg("ERROR: invalid filter.");
                 }
-                if (GetData().Ports.at(selectedPort)->isActive)
+                else if ((pSession != nullptr) && pSession->capture_active())
                 {
-                    GetData().Ports.at(selectedPort)->PortClose();
-                    GetData().Ports.at(selectedPort)->PortOpen();
+                    GetData().CloseInterface(selectedPort);
+                    GetData().OpenInterface(selectedPort);
                 }
             }
             else
@@ -388,5 +398,5 @@ bool PageIfaces::OnKeyPress(int ch)
 
 int32_t PageIfaces::GetSelectedIdx(void)
 {
-    return (int32_t)GetData().Ports.SelectedIdx();
+    return (int32_t)GetData().SelectedIdx();
 }

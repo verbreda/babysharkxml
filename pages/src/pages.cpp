@@ -380,7 +380,7 @@ void Pages::DrawStatusBar()
     SetThemeColor(THEME_COLOR_STATUS_FG, THEME_COLOR_STATUS_BG);
     mvwprintw(m_pWin, GetStatusRow(), 0, "RX: ");
 
-    if (m_data.Ports.CapturingCount() > 0)
+    if (m_data.CapturingCount() > 0)
     {
         SetThemeColor(THEME_COLOR_STATUS_ENABLE_FG, THEME_COLOR_STATUS_BG);
         wprintw(m_pWin, "%-3s", "on");
@@ -409,7 +409,7 @@ void Pages::DrawStatusBar()
     // SetThemeColor(THEME_COLOR_STATUS_FG, THEME_COLOR_STATUS_BG);
     wprintw(m_pWin, " TX: ");
 
-    if (m_data.Ports.TransmittingCount() > 0)
+    if (m_data.TransmittingCount() > 0)
     {
         SetThemeColor(THEME_COLOR_STATUS_ENABLE_FG, THEME_COLOR_STATUS_BG);
         wprintw(m_pWin, "%-3s", "on");

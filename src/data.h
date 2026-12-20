@@ -33,13 +33,31 @@ SOFTWARE.
 #include "pkt_parser_cfg.h"
 #include "pkt_transmit_cfg.h"
 #include "pktstats.h"
-#include "port_list.h"
 #include "streamlist.h"
-#include <string>
-#include <set>
+
+#include "pcap_iface_mgr/interface_manager.hpp"
+
 #include <atomic>
+#include <cstdint>
+#include <memory>
 #include <mutex>
+#include <set>
+#include <string>
 #include <vector>
+
+// BabyShark-specific interface state that does not belong in the generic pcap
+// library. pcap handles, capture threads, filters and wire statistics live in
+// pcap_iface_mgr::InterfaceManager/InterfaceSession.
+struct InterfaceUiState
+{
+    std::string name;
+    uint32_t id = 0;
+    std::atomic<uint64_t> parserRejectedPacketCount{0};
+
+    InterfaceUiState() = default;
+    InterfaceUiState(const InterfaceUiState &) = delete;
+    InterfaceUiState &operator=(const InterfaceUiState &) = delete;
+};
 
 class Data
 {
@@ -51,6 +69,22 @@ class Data
     std::string m_configFilePath;
     std::set<std::string> m_loadedTableFiles;
     std::mutex m_parserMutex;
+
+    // Direct library dependency: all pcap/interface work goes through here.
+    pcap_iface_mgr::InterfaceManager m_ifaceManager;
+
+    // Recursive so a page can hold LockInterfaces() across a table draw while
+    // the table's helper calls take the same lock.
+    mutable std::recursive_mutex m_ifaceMutex;
+    std::vector<pcap_iface_mgr::InterfaceInfo> m_ifaceInfos;
+    std::vector<std::unique_ptr<InterfaceUiState>> m_ifaceStates;
+    uint32_t m_selectedIdx = 0;
+    std::string m_lastQueryError;
+
+    InterfaceUiState *StateAt(size_t idx);
+    const InterfaceUiState *StateAt(size_t idx) const;
+    void RebuildInterfaceState(
+        const std::vector<pcap_iface_mgr::InterfaceInfo> &interfaces);
 
   public:
     Data();
@@ -69,6 +103,85 @@ class Data
 
     // Interface management
     Status_t LoadInterfaces();
+    std::string LastQueryError() const;
+
+    // Library-facing interface access. Callers use the returned
+    // InterfaceSession/InterfaceInfo directly for status and packet actions.
+    size_t InterfaceCount() const;
+    pcap_iface_mgr::InterfaceInfo InterfaceAt(size_t idx) const;
+    pcap_iface_mgr::InterfaceSession *SessionAt(size_t idx);
+    const pcap_iface_mgr::InterfaceSession *SessionAt(size_t idx) const;
+    int32_t InterfaceIndex(
+        const pcap_iface_mgr::InterfaceSession *session) const;
+
+    Status_t OpenInterface(size_t idx);
+    Status_t CloseInterface(size_t idx);
+    Status_t SetCaptureFilter(size_t idx, const std::string &filter);
+
+    // App-owned parser-rejected packet count for an interface.
+    uint64_t ParserRejectedPkts(size_t idx) const;
+    void AddParserRejectedPkt(size_t idx);
+
+    void LockInterfaces()
+    {
+        m_ifaceMutex.lock();
+    }
+
+    void UnlockInterfaces()
+    {
+        m_ifaceMutex.unlock();
+    }
+
+    uint32_t SelectedIdx() const
+    {
+        std::lock_guard<std::recursive_mutex> lock(m_ifaceMutex);
+        return m_selectedIdx;
+    }
+
+    void SetSelectedIdx(uint32_t selectedIdx)
+    {
+        std::lock_guard<std::recursive_mutex> lock(m_ifaceMutex);
+        if (selectedIdx < m_ifaceInfos.size())
+        {
+            m_selectedIdx = selectedIdx;
+        }
+    }
+
+    void Home()
+    {
+        std::lock_guard<std::recursive_mutex> lock(m_ifaceMutex);
+        m_selectedIdx = 0;
+    }
+
+    void End()
+    {
+        std::lock_guard<std::recursive_mutex> lock(m_ifaceMutex);
+        m_selectedIdx = m_ifaceInfos.empty() ?
+            0 :
+            static_cast<uint32_t>(m_ifaceInfos.size() - 1);
+    }
+
+    void LineUp()
+    {
+        std::lock_guard<std::recursive_mutex> lock(m_ifaceMutex);
+        m_selectedIdx = (m_selectedIdx > 0) ? m_selectedIdx - 1 : 0;
+    }
+
+    void LineDown()
+    {
+        std::lock_guard<std::recursive_mutex> lock(m_ifaceMutex);
+        if (m_ifaceInfos.empty())
+        {
+            m_selectedIdx = 0;
+            return;
+        }
+        m_selectedIdx = (m_selectedIdx + 1 < m_ifaceInfos.size()) ?
+            m_selectedIdx + 1 :
+            static_cast<uint32_t>(m_ifaceInfos.size() - 1);
+    }
+
+    uint32_t CapturingCount() const;
+    uint32_t TransmittingCount() const;
 
     // Port names display
     void SetPortNames(bool enabled)
@@ -130,7 +243,6 @@ class Data
     std::vector<std::string> ConfigFiles;
 
     // Network objects
-    PortList Ports;
     StreamList Streams;
     LogList Log;
     PktStats Stats;

@@ -3,7 +3,7 @@
 #include "pkt_parser.h"
 #include "pkt_parser_cfg.h"
 #include "pkt_parser_cfg_field.h"
-#include "port.h"
+#include "pcap_iface_mgr/interface_session.hpp"
 
 #include <chrono>
 #include <filesystem>
@@ -184,10 +184,14 @@ int main()
                 correctionValue.ToString() == "-0.5 ns",
             "negative PTP correction field was not sign-extended correctly");
 
-        PortPCAP filterTestPort(0, "filter-test", MACAddress(), IPv4Address());
-        Check(filterTestPort.SetCaptureFilter("tcp") == STATUS_OK,
+        pcap_iface_mgr::InterfaceSession filterTestSession(
+            "filter-test", pcap_iface_mgr::MacAddress(),
+            pcap_iface_mgr::Ipv4Address());
+        Check(filterTestSession.set_filter("tcp") ==
+                pcap_iface_mgr::Status::Ok,
             "valid capture filter did not compile on a dead Ethernet handle");
-        Check(filterTestPort.SetCaptureFilter("tcp and") == STATUS_ERROR,
+        Check(filterTestSession.set_filter("tcp and") ==
+                pcap_iface_mgr::Status::Error,
             "invalid capture filter was accepted");
 
         {

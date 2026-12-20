@@ -23,6 +23,13 @@ endif()
 
 add_compile_definitions(VERSION=\"${CMAKE_PROJECT_VERSION}\")
 
+# Shared pcap/interface library. It lives next to this checkout; build its
+# tests only when building it standalone.
+set(PCAP_IFACE_MGR_BUILD_TESTS OFF CACHE BOOL
+    "Build pcap_iface_mgr tests" FORCE)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../pcap_iface_mgr
+                 ${CMAKE_CURRENT_BINARY_DIR}/pcap_iface_mgr)
+
 add_subdirectory(pages)
 
 add_library(babysharkcore STATIC ${CORE_SOURCES})
@@ -32,7 +39,7 @@ target_compile_options(babysharkcore PRIVATE
     -Wall -Wextra
     $<$<CONFIG:Release>:-Werror>)
 target_link_libraries(babysharkcore
-    PUBLIC ${PCAP_LIBRARY} ${CURSES_LIBRARIES} Threads::Threads)
+    PUBLIC pcap_iface_mgr ${PCAP_LIBRARY} ${CURSES_LIBRARIES} Threads::Threads)
 
 # Build main executable
 add_executable(${CMAKE_PROJECT_NAME} src/main.cpp ${CMAKE_CURRENT_BINARY_DIR}/help.cpp)
