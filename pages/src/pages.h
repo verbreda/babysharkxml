@@ -31,6 +31,11 @@ SOFTWARE.
 #include <string>
 #include <vector>
 
+bool InstallTerminationSignalHandlers();
+int ConsumeTerminationSignal();
+int TerminationSignal();
+void ShutdownTerminationSignalHandlers();
+
 // Forward declaration to avoid circular dependencies
 class PageBase;
 

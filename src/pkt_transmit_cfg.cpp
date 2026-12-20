@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <iostream>
+#include <memory>
 #include <pkt_transmit_cfg.h>
 #include <pkt_transmit_data.h>
 #include <tinyxml2.h>
@@ -35,10 +36,15 @@ PktTransmitCfg::PktTransmitCfg()
 
 PktTransmitCfg::~PktTransmitCfg()
 {
+    Clear();
 }
 
 int PktTransmitCfg::LoadFile(PktParserCfg *pParserCfg, std::string filePath)
 {
+    if (pParserCfg == nullptr)
+    {
+        return -1;
+    }
     // std::cout << "Loading transmit config from " << filePath << std::endl;
 
     XMLDocument doc;
@@ -53,12 +59,23 @@ int PktTransmitCfg::LoadFile(PktParserCfg *pParserCfg, std::string filePath)
     while (pTransmitNode)
     {
         const char *pName = pTransmitNode->Attribute("name");
-        uint32_t periodUS = pTransmitNode->UnsignedAttribute("period");
-        uint32_t noThreads = pTransmitNode->UnsignedAttribute("threads");
+        uint32_t periodUS = 0;
+        uint32_t noThreads = 0;
 
         if (pName == NULL)
         {
             std::cerr << "Transmit config missing name attribute " << std::endl;
+            return 1;
+        }
+        if (pName[0] == '\0' ||
+            pTransmitNode->QueryUnsignedAttribute("period", &periodUS) !=
+                XML_SUCCESS ||
+            pTransmitNode->QueryUnsignedAttribute("threads", &noThreads) !=
+                XML_SUCCESS ||
+            periodUS == 0 || noThreads == 0 || noThreads > 32)
+        {
+            std::cerr << "Invalid transmit attributes for " << pName
+                      << std::endl;
             return 1;
         }
         else
@@ -67,8 +84,8 @@ int PktTransmitCfg::LoadFile(PktParserCfg *pParserCfg, std::string filePath)
                       << std::endl;
         }
 
-        PktTransmitData *pPktTxData =
-            new PktTransmitData(std::string(pName), periodUS, noThreads);
+        auto pPktTxData = std::make_unique<PktTransmitData>(
+            std::string(pName), periodUS, noThreads);
 
         XMLElement *pFieldNode = pTransmitNode->FirstChildElement("field");
         while (pFieldNode)
@@ -132,7 +149,13 @@ int PktTransmitCfg::LoadFile(PktParserCfg *pParserCfg, std::string filePath)
             pFieldNode = pFieldNode->NextSiblingElement("field");
         }
 
-        insert(std::pair(std::string(pName), pPktTxData));
+        auto [it, inserted] = emplace(std::string(pName), pPktTxData.get());
+        if (!inserted)
+        {
+            delete it->second;
+            it->second = pPktTxData.get();
+        }
+        pPktTxData.release();
 
         pTransmitNode = pTransmitNode->NextSiblingElement("transmit");
     }
@@ -142,4 +165,15 @@ int PktTransmitCfg::LoadFile(PktParserCfg *pParserCfg, std::string filePath)
 
 void PktTransmitCfg::Clear(void)
 {
+    for (auto &[name, pData]: *this)
+    {
+        (void)name;
+        delete pData;
+    }
+    clear();
+}
+
+void PktTransmitCfg::Swap(PktTransmitCfg &other) noexcept
+{
+    std::map<std::string, PktTransmitData *>::swap(other);
 }

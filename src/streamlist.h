@@ -30,6 +30,7 @@ SOFTWARE.
 #include "streamitem.h"
 #include <list>
 #include <mutex>
+#include <memory>
 
 class StreamList
 {
@@ -60,12 +61,12 @@ class StreamList
 
     void Clear();
 
-    void AddOrUpdate(PktData *pPktData);
+    void AddOrUpdate(std::unique_ptr<PktData> pPktData);
     void RemoveOld(uint64_t ageMS);
 
   private:
-    void updateEntry(struct StreamItem *pItem, PktData *pPktData);
-    void addEntry(PktData *pPktData);
+    void updateEntry(struct StreamItem *pItem, std::unique_ptr<PktData> pPktData);
+    void addEntry(std::unique_ptr<PktData> pPktData);
 
   public:
     struct StreamItem *GetItem(uint32_t idx);

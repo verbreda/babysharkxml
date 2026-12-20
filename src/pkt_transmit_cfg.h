@@ -35,8 +35,11 @@ class PktTransmitCfg : public std::map<std::string, PktTransmitData *>
   public:
     PktTransmitCfg();
     ~PktTransmitCfg();
+    PktTransmitCfg(const PktTransmitCfg &) = delete;
+    PktTransmitCfg &operator=(const PktTransmitCfg &) = delete;
     int LoadFile(PktParserCfg *pParserCfg, std::string filePath);
     void Clear(void);
+    void Swap(PktTransmitCfg &other) noexcept;
 };
 
 #endif // PKT_TRANSMIT_CFG_H

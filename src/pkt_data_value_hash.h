@@ -45,7 +45,7 @@ template <> struct hash<PktDataValue>
             hash_combine(h, v.ToS32());
             break;
         case DataTypeUnsigned:
-            hash_combine(h, v.ToU32());
+            hash_combine(h, v.ToU64());
             break;
         case DataTypeMacAddr:
             hash_combine(h, v.ToMacAddress());

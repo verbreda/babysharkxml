@@ -32,11 +32,13 @@ SOFTWARE.
 // #include "pkt_defs.h"
 #include "config.h"
 #include "pkt_builder.h"
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <utility>
 
-static void captureCallback(PortPCAP *pPort,
+static bool captureCallback(PortPCAP *pPort,
     void *pRef,
     uint8_t *pPacket,
     uint32_t packetLen,
@@ -53,71 +55,107 @@ static void transmitCallback(PortPCAP *pPort,
 //     return f.good();
 // }
 
-Data::Data()
+Data::Data() :
+    m_isRunning(true),
+    m_isPaused(false),
+    m_showPortNames(true),
+    m_enableMouse(true)
 {
-    m_isRunning = true;
-    m_isPaused = false;
-    m_showPortNames = true;
-    m_enableMouse = true;
-
     LoadInterfaces();
 
-    std::string homeDir = getenv("HOME");
+    const char *homeDir = std::getenv("HOME");
 
     std::string sysDir = "/usr/local/share/babyshark";
-    std::filesystem::create_directory(sysDir);
-    ConfigDirs.push_back(sysDir);
+    std::error_code fsError;
+    std::filesystem::create_directories(sysDir, fsError);
+    if (!fsError && std::filesystem::is_directory(sysDir))
+    {
+        ConfigDirs.push_back(sysDir);
+    }
 
     std::string usrDir =
         std::filesystem::current_path().string() + "/babyshark_cfgs";
-    std::filesystem::create_directory(usrDir);
-    ConfigDirs.push_back(usrDir);
+    fsError.clear();
+    std::filesystem::create_directories(usrDir, fsError);
+    if (!fsError && std::filesystem::is_directory(usrDir))
+    {
+        ConfigDirs.push_back(usrDir);
+    }
 
-    m_configFilePath = homeDir + "/babyshark.xml";
+    m_configFilePath = homeDir ?
+        (std::filesystem::path(homeDir) / "babyshark.xml").string() :
+        (std::filesystem::current_path() / "babyshark.xml").string();
 
     LoadConfig();
 }
 
 Data::~Data()
 {
+    Ports.CloseAll();
+    m_isRunning = false;
 }
 
-void Data::LoadInterfaces()
+Status_t Data::LoadInterfaces()
 {
-    Ports.QueryInterfaces();
+    Status_t status = Ports.QueryInterfaces();
+    if (status != STATUS_OK)
+    {
+        return status;
+    }
     Ports.SetRxCallback(captureCallback, this);
     Ports.SetTxCallback(transmitCallback, this);
+    return status;
 }
 
-void transmitCallback([[maybe_unused]] PortPCAP *pPort,
+void transmitCallback(PortPCAP *pPort,
     void *pRef,
     [[maybe_unused]] uint8_t *pPacket,
     uint32_t packetLen)
 {
     Data *pData = (Data *)pRef;
+    pPort->TxStats.AddToStats(packetLen);
     pData->TxStats.AddToStats(packetLen);
 }
 
-void captureCallback([[maybe_unused]] PortPCAP *pPort,
-    [[maybe_unused]] void *pRef,
+bool captureCallback([[maybe_unused]] PortPCAP *pPort,
+    void *pRef,
     uint8_t *pPacket,
     uint32_t packetLen,
-    [[maybe_unused]] struct timeval ts)
+    struct timeval ts)
 {
     Data *pData = (Data *)pRef;
-
-    if ((packetLen > 0) && (!pData->IsPaused()))
+    if (pData->IsPaused())
     {
-        PktData *pPktData = PktParser::ParsePkt(&pData->ParserCfg,
-            pPort->id,
-            pPacket,
-            packetLen);
-        if (pPktData)
-        {
-            pData->Streams.AddOrUpdate(pPktData);
-            pData->Log.AddEntry(*pPktData, ts);
-        }
+        return true;
     }
+    return pData->ProcessCapturedPacket(pPort->id, pPacket, packetLen, ts);
+}
+
+bool Data::ProcessCapturedPacket(uint32_t srcPort,
+    const uint8_t *packet,
+    uint32_t packetLen,
+    struct timeval timestamp)
+{
+    std::lock_guard<std::mutex> parserLock(m_parserMutex);
+    if (packetLen == 0)
+    {
+        return false;
+    }
+    Stats.AddToStats(packetLen);
+    if (IsPaused())
+    {
+        return false;
+    }
+
+    std::unique_ptr<PktData> pktData =
+        PktParser::ParsePkt(&ParserCfg, srcPort, packet, packetLen);
+    if (pktData)
+    {
+        Log.AddEntry(*pktData, timestamp);
+        Streams.AddOrUpdate(std::move(pktData));
+        return true;
+    }
+    return false;
 }
 
 bool Data::IsMACMe(const MACAddress &mac) const
@@ -142,6 +180,7 @@ void Data::UpdateStats()
     {
         Stats.UpdateBandwidth(3000);
         TxStats.UpdateBandwidth(3000);
+        Ports.UpdateStats();
         Streams.UpdateStats();
     }
 }
@@ -150,47 +189,101 @@ namespace fs = std::filesystem;
 
 Status_t Data::LoadConfig(void)
 {
+    std::vector<std::string> configFiles;
     for (const std::string &dir: ConfigDirs)
     {
         std::cout << "Searching directory " + dir + "..." << std::endl;
-
-        for (const auto &entry: fs::directory_iterator(dir))
+        try
         {
-            if (entry.is_regular_file())
+            if (!fs::exists(dir) || !fs::is_directory(dir))
             {
-                fs::path filePath = entry.path();
-                if (filePath.extension() == ".xml")
+                continue;
+            }
+            for (const auto &entry: fs::directory_iterator(dir))
+            {
+                if (entry.is_regular_file() && entry.path().extension() == ".xml")
                 {
+                    fs::path filePath = entry.path();
                     std::cout << "\tFound file " + filePath.string()
                               << std::endl;
-                    ConfigFiles.push_back(filePath.string());
+                    configFiles.push_back(filePath.string());
                 }
             }
         }
+        catch (const fs::filesystem_error &error)
+        {
+            std::cerr << "ERROR: cannot read config directory " << dir
+                      << ": " << error.what() << std::endl;
+            return STATUS_ERROR;
+        }
     }
+    std::sort(configFiles.begin(), configFiles.end());
 
-    for (const std::string &filePath: ConfigFiles)
+    // Build a complete replacement first. On failure, leave the live parser and
+    // transmit definitions untouched rather than accumulating partial reloads.
+    PktParserCfg parserCandidate;
+    for (const std::string &filePath: configFiles)
     {
-        ParserCfg.LoadFile(filePath);
+        if (parserCandidate.LoadFile(filePath) != 0)
+        {
+            return STATUS_ERROR;
+        }
     }
-    ParserCfg.ProcessConfig();
-
-    for (const std::string &filePath: ConfigFiles)
+    if (parserCandidate.ProcessConfig() != 0)
     {
-        TransmitCfg.LoadFile(&ParserCfg, filePath);
+        return STATUS_ERROR;
     }
-    PktTransmitData *pPktData = TransmitCfg["tx_mpls"];
-    PktBuilder pktBuilder;
-    pktBuilder.BuildPacket(&ParserCfg, pPktData);
 
-    std::cout << *pPktData;
-
-    std::cout << pktBuilder;
-
-    for (const std::string &filePath: ConfigFiles)
+    PktTransmitCfg transmitCandidate;
+    for (const std::string &filePath: configFiles)
     {
-        Config.LoadTablesFromXmlFile(filePath);
+        if (transmitCandidate.LoadFile(&parserCandidate, filePath) != 0)
+        {
+            return STATUS_ERROR;
+        }
     }
+
+    for (const std::string &filePath: configFiles)
+    {
+        if (m_loadedTableFiles.count(filePath) == 0)
+        {
+            if (Config.LoadTablesFromXmlFile(filePath) != STATUS_OK)
+            {
+                return STATUS_ERROR;
+            }
+            m_loadedTableFiles.insert(filePath);
+        }
+    }
+
+    if (PktTransmitData *pPktData = transmitCandidate["tx_mpls"])
+    {
+        PktBuilder pktBuilder;
+        try
+        {
+            pktBuilder.BuildPacket(&parserCandidate, pPktData);
+        }
+        catch (const std::exception &error)
+        {
+            std::cerr << "ERROR: invalid transmit packet configuration: "
+                      << error.what() << std::endl;
+            return STATUS_ERROR;
+        }
+        std::cout << *pPktData;
+        std::cout << pktBuilder;
+        parserCandidate.Start();
+    }
+
+    // Parsed values in streams/logs refer to parser schema nodes. Drop them
+    // before replacing those nodes; packet bytes retained by log copies are
+    // shared-owned and are released safely here.
+    {
+        std::lock_guard<std::mutex> parserLock(m_parserMutex);
+        Streams.Clear();
+        Log.Clear();
+        ParserCfg.Swap(parserCandidate);
+        TransmitCfg.Swap(transmitCandidate);
+    }
+    ConfigFiles = configFiles;
 
     return Config.LoadFromXmlFile(m_configFilePath);
 }

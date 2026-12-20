@@ -26,6 +26,8 @@
 #define PKTDATA_VALUE_H
 
 #include <string>
+#include <memory>
+#include <vector>
 
 #include <iostream>
 #include <ostream>
@@ -58,7 +60,9 @@ enum DataFormat_t
     DataFormatIpv4Addr,
     DataFormatIpv6Addr,
     DataFormatHex,
-    DataFormatMplsLabel
+    DataFormatMplsLabel,
+    DataFormatPtpCorrection,
+    DataFormatIgmpV3Records
 };
 
 class PktParserCfgField;
@@ -66,19 +70,13 @@ class PktParserCfgField;
 class PktDataValue
 {
     const PktParserCfgField *m_pSchemaNode;
-    union
-    {
-        const uint8_t *m_pExternalBuffer;
-        uint8_t *m_pInternalBuffer;
-    };
-
-
+    std::shared_ptr<const std::vector<uint8_t>> m_sharedBuffer;
+    std::vector<uint8_t> m_internalBuffer;
     uint32_t m_bitOffset;
     uint32_t m_bitCount;
-    bool m_isBufferExternal = false;
     bool m_isValid = false;
 
-    uint32_t m_bufferSizeBytes;
+    int CompareBits(const PktDataValue &other) const;
 
 
   public:
@@ -88,19 +86,28 @@ class PktDataValue
     PktDataValue(const PktDataValue & other);
 
     PktDataValue(const PktParserCfgField *pSchemaNode,
-        const uint8_t *pBuffer,
+        std::shared_ptr<const std::vector<uint8_t>> pBuffer,
         uint32_t bitOffset,
         uint32_t bitCount);
 
     PktDataValue(const PktParserCfgField *pSchemaNode, uint32_t valUnsigned);
 
-    const uint8_t * GetBuffer() const {
-        return m_pExternalBuffer ? m_pExternalBuffer : m_pInternalBuffer;
+    const uint8_t *GetBuffer() const
+    {
+        if (m_sharedBuffer)
+        {
+            return m_sharedBuffer->data();
+        }
+        return m_internalBuffer.empty() ? nullptr : m_internalBuffer.data();
     }
 
     bool IsValid(void) const;
     uint32_t BitOffset(void) const;
     uint32_t BitCount(void) const;
+    size_t BufferLength(void) const
+    {
+        return m_sharedBuffer ? m_sharedBuffer->size() : m_internalBuffer.size();
+    }
 
     const PktParserCfgField *Schema(void) const
     {
@@ -117,6 +124,7 @@ class PktDataValue
     std::string ToString(void) const;
     int FromString(std::string str);
     uint32_t ToU32(void) const;
+    uint64_t ToU64(void) const;
     int32_t ToS32(void) const;
     MACAddress ToMacAddress(void) const;
     IPv4Address ToIPv4Address(void) const;
@@ -124,7 +132,7 @@ class PktDataValue
     uint32_t ToByteArray(uint8_t *pBuffer, uint32_t bitOffset) const;
 
     friend std::ostream &operator<<(std::ostream &os, const PktDataValue &val);
-    PktDataValue &operator=(const PktDataValue & other);
+    PktDataValue &operator=(const PktDataValue &other) = default;
 };
 
 constexpr std::string_view DataTypeToString(DataType_t dataType);

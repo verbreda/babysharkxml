@@ -28,13 +28,14 @@ SOFTWARE.
 #include "constants.h"
 #include "pkt_data.h"
 #include <list>
+#include <atomic>
 #include <mutex>
 
 struct LogEntry
 {
-    uint32_t pktNo;
+    uint32_t pktNo = 0;
     PktData pkt;
-    struct timeval ts;
+    struct timeval ts{};
 };
 
 class LogList
@@ -43,7 +44,7 @@ class LogList
     std::mutex m_mutex;
     uint32_t m_nextIdx = 0;
     uint32_t m_lastIdx = 0;
-    uint32_t m_count = 0;
+    std::atomic<uint32_t> m_count{0};
     uint32_t m_nextPktNo = 0;
 
   public:
@@ -65,7 +66,7 @@ class LogList
 
     uint32_t Count()
     {
-        return m_count;
+        return m_count.load();
     }
 
   public:

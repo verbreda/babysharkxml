@@ -29,13 +29,13 @@
 #include <iostream>
 #include <pkt_parser_cfg_field.h>
 #include <regex>
+#include <stdexcept>
 #include <variant>
 
 PktData::PktData()
 {
     m_srcPort = 0;
     m_hash = 0;
-    m_pRawPkt = NULL;
     m_rawPktLenB = 0;
 }
 
@@ -45,20 +45,22 @@ PktData::PktData(uint32_t srcPortIdx,
 {
     m_srcPort = srcPortIdx;
     m_hash = 0;
-    m_pRawPkt = NULL;
     m_rawPktLenB = 0;
     SetRawPktData(pRawPkt, rawPktLenB);
 }
 
 void PktData::SetRawPktData(const uint8_t *pRawPkt, uint32_t rawPktLenB)
 {
-    if (m_pRawPkt)
+    if (rawPktLenB > 0 && pRawPkt == nullptr)
     {
-        delete[] m_pRawPkt;
+        throw std::invalid_argument("Cannot copy a non-empty null packet");
     }
 
-    m_pRawPkt = new uint8_t[rawPktLenB];
-    memcpy(m_pRawPkt, pRawPkt, rawPktLenB);
+    m_rawPkt = std::make_shared<std::vector<uint8_t>>();
+    if (rawPktLenB > 0)
+    {
+        m_rawPkt->assign(pRawPkt, pRawPkt + rawPktLenB);
+    }
     m_rawPktLenB = rawPktLenB;
 }
 
@@ -69,7 +71,12 @@ PktData::~PktData()
 
 const uint8_t *PktData::RawPkt(void) const
 {
-    return m_pRawPkt;
+    return m_rawPkt && !m_rawPkt->empty() ? m_rawPkt->data() : nullptr;
+}
+
+std::shared_ptr<const std::vector<uint8_t>> PktData::RawPktShared(void) const
+{
+    return m_rawPkt;
 }
 
 uint32_t PktData::RawPktLengthB(void) const
@@ -79,12 +86,8 @@ uint32_t PktData::RawPktLengthB(void) const
 
 void PktData::clear(void)
 {
-    if (m_pRawPkt)
-    {
-        m_pRawPkt = NULL;
-    }
-
     PktDataMap::clear();
+    m_rawPkt.reset();
 
     m_hash = 0;
     m_rawPktLenB = 0;

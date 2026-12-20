@@ -1,0 +1,280 @@
+#include "pkt_builder.h"
+#include "pkt_data.h"
+#include "pkt_parser.h"
+#include "pkt_parser_cfg.h"
+#include "pkt_parser_cfg_field.h"
+#include "port.h"
+
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <limits>
+#include <algorithm>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+static void Check(bool condition, const std::string &message)
+{
+    if (!condition)
+    {
+        throw std::runtime_error(message);
+    }
+}
+
+static void AddFieldValue(PktData &data,
+    PktParserCfg &parser,
+    const std::string &name,
+    const std::string &value)
+{
+    PktParserCfgField *field = parser.FindFieldByName(name);
+    Check(field != nullptr, "missing field in test parser: " + name);
+    PktDataValue dataValue(field);
+    Check(dataValue.FromString(value) == 0,
+        "failed to encode field in test packet: " + name);
+    data.insert(dataValue);
+}
+
+int main()
+{
+    const auto suffix = std::chrono::steady_clock::now()
+                            .time_since_epoch()
+                            .count();
+    const std::filesystem::path configPath =
+        std::filesystem::temp_directory_path() /
+        ("babyshark-packet-test-" + std::to_string(suffix) + ".xml");
+
+    try
+    {
+        // The checked-in XML definitions are part of the supported input and
+        // should continue to validate as parser configuration evolves.
+        std::vector<std::filesystem::path> builtinFiles;
+        for (const auto &entry:
+            std::filesystem::directory_iterator(BABYSHARK_CONFIG_DIR))
+        {
+            if (entry.is_regular_file() && entry.path().extension() == ".xml")
+            {
+                builtinFiles.push_back(entry.path());
+            }
+        }
+        std::sort(builtinFiles.begin(), builtinFiles.end());
+        PktParserCfg builtinParser;
+        for (const auto &file: builtinFiles)
+        {
+            Check(builtinParser.LoadFile(file.string()) == 0,
+                "checked-in config failed to load: " + file.string());
+        }
+        Check(builtinParser.ProcessConfig() == 0,
+            "checked-in parser configs failed validation");
+        Check(builtinParser.FindFieldByName("igmp-v3-report.group-records") !=
+                    nullptr &&
+                builtinParser.FindFieldByName(
+                    "igmp-v3-report.group-records")->DataFormat() ==
+                    DataFormatIgmpV3Records,
+            "IGMPv3 report field format was not loaded");
+        Check(builtinParser.FindFieldByName(
+                  "l2-1588-v2.correction-field") != nullptr &&
+                builtinParser.FindFieldByName(
+                    "l2-1588-v2.correction-field")->DataFormat() ==
+                    DataFormatPtpCorrection,
+            "PTP correction field format was not loaded from XML");
+
+        // Decode an IGMPv3 report with one source and one 32-bit word of
+        // auxiliary data. Aux Data Len is specified in words, not bytes.
+        std::vector<uint8_t> igmpFrame(14 + 20 + 24, 0);
+        igmpFrame[12] = 0x08;
+        igmpFrame[13] = 0x00;
+        igmpFrame[14] = 0x45;
+        igmpFrame[16] = 0x00;
+        igmpFrame[17] = 44;
+        igmpFrame[22] = 64;
+        igmpFrame[23] = 2;
+        igmpFrame[26] = 192;
+        igmpFrame[27] = 0;
+        igmpFrame[28] = 2;
+        igmpFrame[29] = 1;
+        igmpFrame[30] = 224;
+        igmpFrame[31] = 0;
+        igmpFrame[32] = 0;
+        igmpFrame[33] = 22;
+        const size_t igmpOffset = 34;
+        igmpFrame[igmpOffset] = 0x22;
+        igmpFrame[igmpOffset + 7] = 1;
+        const size_t recordOffset = igmpOffset + 8;
+        igmpFrame[recordOffset] = 1;
+        igmpFrame[recordOffset + 1] = 1; // one 32-bit auxiliary word
+        igmpFrame[recordOffset + 3] = 1; // one source
+        igmpFrame[recordOffset + 4] = 239;
+        igmpFrame[recordOffset + 5] = 1;
+        igmpFrame[recordOffset + 6] = 2;
+        igmpFrame[recordOffset + 7] = 3;
+        igmpFrame[recordOffset + 8] = 10;
+        igmpFrame[recordOffset + 11] = 1;
+        igmpFrame[recordOffset + 12] = 0xaa;
+        igmpFrame[recordOffset + 13] = 0xbb;
+        igmpFrame[recordOffset + 14] = 0xcc;
+        igmpFrame[recordOffset + 15] = 0xdd;
+
+        auto igmpParsed = PktParser::ParsePkt(&builtinParser,
+            0,
+            igmpFrame.data(),
+            static_cast<uint32_t>(igmpFrame.size()));
+        Check(igmpParsed != nullptr,
+            "valid IGMPv3 report was rejected by the configured parser");
+        const std::string igmpDecoded =
+            igmpParsed->StringAt("igmp-v3-report.group-records");
+        Check(igmpDecoded.find("239.1.2.3") != std::string::npos &&
+                igmpDecoded.find("10.0.0.1") != std::string::npos &&
+                igmpDecoded.find("auxiliary=4 bytes") != std::string::npos,
+            "IGMPv3 group record fields were decoded incorrectly: " +
+                igmpDecoded);
+
+        igmpFrame[recordOffset + 1] = 2; // claims two words, only one present
+        igmpParsed = PktParser::ParsePkt(&builtinParser,
+            0,
+            igmpFrame.data(),
+            static_cast<uint32_t>(igmpFrame.size()));
+        Check(igmpParsed != nullptr &&
+                igmpParsed->StringAt("igmp-v3-report.group-records") ==
+                    "<malformed IGMPv3 auxiliary data>",
+            "truncated IGMPv3 auxiliary data was not rejected");
+
+        PktParserCfgFormat numbersFormat("numbers");
+        PktParserCfgField wideField(&numbersFormat,
+            "wide",
+            "unsigned",
+            "dec",
+            false,
+            64,
+            "DONE");
+        PktDataValue wideValue(&wideField);
+        Check(wideValue.FromString("18446744073709551615") == 0,
+            "64-bit unsigned value failed to parse");
+        Check(wideValue.ToU64() == std::numeric_limits<uint64_t>::max(),
+            "64-bit unsigned conversion truncated its value");
+        Check(wideValue.ToString() == "18446744073709551615",
+            "64-bit unsigned value formatted incorrectly");
+
+        PktParserCfgField signedField(&numbersFormat,
+            "signed-value",
+            "signed",
+            "dec",
+            false,
+            8,
+            "DONE");
+        PktDataValue signedValue(&signedField);
+        Check(signedValue.FromString("-12") == 0 &&
+                signedValue.ToS32() == -12,
+            "signed field did not preserve two's-complement values");
+
+        PktParserCfgField correctionField(&numbersFormat,
+            "correction-field",
+            "unsigned",
+            "ptp-correction",
+            false,
+            64,
+            "DONE");
+        PktDataValue correctionValue(&correctionField);
+        Check(correctionValue.FromString("98304") == 0 &&
+                correctionValue.ToString() == "1.5 ns",
+            "positive PTP correction field was not decoded as signed 48.16");
+        Check(correctionValue.FromString(
+                  std::to_string(std::numeric_limits<uint64_t>::max() - 32767)) == 0 &&
+                correctionValue.ToString() == "-0.5 ns",
+            "negative PTP correction field was not sign-extended correctly");
+
+        PortPCAP filterTestPort(0, "filter-test", MACAddress(), IPv4Address());
+        Check(filterTestPort.SetCaptureFilter("tcp") == STATUS_OK,
+            "valid capture filter did not compile on a dead Ethernet handle");
+        Check(filterTestPort.SetCaptureFilter("tcp and") == STATUS_ERROR,
+            "invalid capture filter was accepted");
+
+        {
+            std::ofstream config(configPath);
+            Check(config.good(), "cannot create temporary parser config");
+            config << R"XML(
+<format name="eth">
+  <field name="dst-mac" type="mac-address" lengthBytes="6" next="ipv4" />
+</format>
+<format name="ipv4">
+  <field name="version" type="unsigned" lengthBits="4" />
+  <field name="ihl" type="unsigned" lengthBits="4" />
+  <field name="options" type="bytearray" lengthField="ipv4.ihl" />
+  <field name="marker" type="unsigned" lengthBits="8" next="DONE" />
+</format>
+)XML";
+        }
+
+        PktParserCfg parser;
+        Check(parser.LoadFile(configPath.string()) == 0,
+            "parser config load failed");
+        Check(parser.ProcessConfig() == 0,
+            "parser config validation failed");
+
+        // IHL=6 means one 32-bit options word. The following marker must begin
+        // after all four option bytes.
+        const std::vector<uint8_t> packet = {
+            0x00, 0x11, 0x22, 0x33, 0x44, 0x55,
+            0x46, 0xaa, 0xbb, 0xcc, 0xdd, 0xab};
+        std::unique_ptr<PktData> parsed = PktParser::ParsePkt(
+            &parser, 0, packet.data(), static_cast<uint32_t>(packet.size()));
+        Check(parsed != nullptr, "valid packet with IPv4 options was rejected");
+        Check(parsed->StringAt("ipv4.marker") == "171",
+            "IPv4 options length shifted the following field incorrectly");
+        Check(parsed->StringAt("ipv4.options").find("aa bb cc dd") !=
+                std::string::npos,
+            "dynamic options field did not retain its parsed bytes");
+
+        PktData copied = *parsed;
+        parsed.reset();
+        Check(copied.StringAt("ipv4.marker") == "171",
+            "copied packet lost its shared backing storage");
+
+        // Reject invalid IHL and truncated options instead of wrapping a
+        // length or reading beyond the captured bytes.
+        std::vector<uint8_t> invalidIhl = packet;
+        invalidIhl[6] = 0x44;
+        Check(!PktParser::ParsePkt(&parser,
+                  0,
+                  invalidIhl.data(),
+                  static_cast<uint32_t>(invalidIhl.size())),
+            "IPv4 IHL below five was accepted");
+        Check(!PktParser::ParsePkt(&parser, 0, packet.data(), 10),
+            "truncated IPv4 options were accepted");
+        Check(!PktParser::ParsePkt(&parser,
+                  0,
+                  packet.data(),
+                  ETH_MAX_PKT_LEN_B + 1),
+            "packet larger than the receive buffer limit was accepted");
+
+        // Exercise the serializer path used by packet construction: a
+        // schema-sized-zero byte array must still emit the bytes parsed from
+        // its dynamic value.
+        PktData txData;
+        AddFieldValue(txData, parser, "eth.dst-mac", "00:11:22:33:44:55");
+        AddFieldValue(txData, parser, "ipv4.version", "4");
+        AddFieldValue(txData, parser, "ipv4.ihl", "6");
+        AddFieldValue(txData, parser, "ipv4.options", "aabbccdd");
+        AddFieldValue(txData, parser, "ipv4.marker", "171");
+
+        PktBuilder builder;
+        builder.BuildPacket(&parser, &txData);
+        const std::vector<uint8_t> built = builder.PacketData();
+        Check(built.size() == packet.size(),
+            "builder omitted a dynamic byte-array field");
+        Check(built[7] == 0xaa && built[8] == 0xbb && built[9] == 0xcc &&
+                built[10] == 0xdd,
+            "builder changed dynamic byte-array contents");
+
+        std::filesystem::remove(configPath);
+        std::cout << "Packet regression tests passed\n";
+        return 0;
+    }
+    catch (const std::exception &error)
+    {
+        std::filesystem::remove(configPath);
+        std::cerr << "Packet regression test failed: " << error.what() << '\n';
+        return 1;
+    }
+}

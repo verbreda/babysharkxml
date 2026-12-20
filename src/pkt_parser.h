@@ -27,15 +27,16 @@
 
 #include "pkt_data.h"
 #include "pkt_parser_cfg.h"
+#include <memory>
 #include <string>
 
 class PktParser
 {
 
   public:
-    static PktData *ParsePkt(PktParserCfg *pParser,
+    static std::unique_ptr<PktData> ParsePkt(PktParserCfg *pParser,
         uint32_t srcPortIdx,
-        uint8_t *pRawPkt,
+        const uint8_t *pRawPkt,
         uint32_t packetLen);
 };
 

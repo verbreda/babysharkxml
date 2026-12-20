@@ -1,33 +1,65 @@
 cmake_minimum_required(VERSION 3.13)
 project(babysharkxml VERSION 1.0 LANGUAGES CXX)
 
-find_program(XXD_BIN NAMES xxd)
+include(CTest)
+find_package(Threads REQUIRED)
+find_package(Curses REQUIRED)
+find_path(PCAP_INCLUDE_DIR pcap.h)
+find_library(PCAP_LIBRARY pcap)
+if(NOT PCAP_INCLUDE_DIR OR NOT PCAP_LIBRARY)
+    message(FATAL_ERROR "libpcap development files are required")
+endif()
 
-# message("${CMAKE_PROJECT_NAME} version ${CMAKE_PROJECT_VERSION}")
+file(GLOB CPP_SOURCES CONFIGURE_DEPENDS src/*.cpp)
+set(CORE_SOURCES ${CPP_SOURCES})
+list(REMOVE_ITEM CORE_SOURCES "${CMAKE_SOURCE_DIR}/src/main.cpp")
 
-FILE(GLOB CPP_SOURCES src/*.cpp)
-
-SET(CMAKE_CXX_STANDARD 20)
-SET(CMAKE_CXX_STANDARD_REQUIRED ON)
-SET(CMAKE_CXX_FLAGS "-Wall -std=c++20")
-SET(CMAKE_CXX_FLAGS_DEBUG "-Wextra -g -O0 -DDEBUG" )
-SET(CMAKE_CXX_FLAGS_RELEASE "-Werror -DNDEBUG" )
-# SET(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-SET(CMAKE_COLOR_DIAGNOSTICS ON)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.24")
+    set(CMAKE_COLOR_DIAGNOSTICS ON)
+endif()
 
 add_compile_definitions(VERSION=\"${CMAKE_PROJECT_VERSION}\")
 
-include_directories(PRIVATE src pages/src)
 add_subdirectory(pages)
 
+add_library(babysharkcore STATIC ${CORE_SOURCES})
+target_include_directories(babysharkcore
+    PUBLIC src pages/src ${PCAP_INCLUDE_DIR} ${CURSES_INCLUDE_DIRS})
+target_compile_options(babysharkcore PRIVATE
+    -Wall -Wextra
+    $<$<CONFIG:Release>:-Werror>)
+target_link_libraries(babysharkcore
+    PUBLIC ${PCAP_LIBRARY} ${CURSES_LIBRARIES} Threads::Threads)
+
 # Build main executable
-add_executable(${CMAKE_PROJECT_NAME} ${CPP_SOURCES} ${CMAKE_CURRENT_BINARY_DIR}/help.cpp)
-target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE pageslib pcap ncurses pthread)
+add_executable(${CMAKE_PROJECT_NAME} src/main.cpp ${CMAKE_CURRENT_BINARY_DIR}/help.cpp)
+target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE src pages/src)
+target_compile_options(${CMAKE_PROJECT_NAME} PRIVATE -Wall -Wextra)
+target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE pageslib babysharkcore)
 
 add_custom_command(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/help.cpp
     DEPENDS ${CMAKE_SOURCE_DIR}/help.txt
     COMMAND ${CMAKE_SOURCE_DIR}/scripts/gen_help_cpp.sh ${CMAKE_SOURCE_DIR}/help.txt ${CMAKE_CURRENT_BINARY_DIR}/help.cpp)
+
+if(BUILD_TESTING)
+    add_executable(babyshark_packet_tests tests/packet_tests.cpp)
+    target_link_libraries(babyshark_packet_tests PRIVATE babysharkcore)
+    target_compile_options(babyshark_packet_tests PRIVATE -Wall -Wextra)
+    target_compile_definitions(babyshark_packet_tests PRIVATE
+        BABYSHARK_CONFIG_DIR="${CMAKE_SOURCE_DIR}/babyshark_cfgs")
+    add_test(NAME packet_regressions COMMAND babyshark_packet_tests)
+
+    add_executable(babyshark_signal_tests
+        tests/signal_tests.cpp
+        ${CMAKE_CURRENT_BINARY_DIR}/help.cpp)
+    target_link_libraries(babyshark_signal_tests PRIVATE pageslib babysharkcore)
+    target_compile_options(babyshark_signal_tests PRIVATE -Wall -Wextra)
+    add_test(NAME signal_shutdown COMMAND babyshark_signal_tests)
+endif()
 
 #Install instructions for main executable
 install(TARGETS ${CMAKE_PROJECT_NAME}

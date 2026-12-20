@@ -6,7 +6,7 @@
     <field name="domain-number" type="unsigned" format="dec" lengthBytes="1" />
     <field name="reserved1" type="unsigned" format="hex" lengthBytes="1" />
     <field name="flags" type="unsigned" format="hex" lengthBytes="2" />
-    <field name="correction-field" type="unsigned" format="dec" lengthBytes="8" />
+    <field name="correction-field" type="unsigned" format="ptp-correction" lengthBytes="8" />
     <field name="reserved2" type="unsigned" format="hex" lengthBytes="4" />
     <field name="source-port-identity" type="bytearray" format="hex" lengthBytes="10" />
     <field name="sequence-id" type="unsigned" format="dec" lengthBytes="2" />

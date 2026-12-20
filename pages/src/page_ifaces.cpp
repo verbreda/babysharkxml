@@ -25,6 +25,8 @@ SOFTWARE.
 #include "page_ifaces.h"
 #include "draw_common.h"
 #include "port.h"
+#include <algorithm>
+#include <cstdio>
 #include <string>
 #include <unistd.h>
 
@@ -196,10 +198,71 @@ void PageIfaces::DrawData()
     GetData().Ports.UnlockPortList();
 
     SetThemeColor(THEME_COLOR_HEADER_FG, THEME_COLOR_PRIMARY_BG);
-    mvwprintw(m_pWin,
-        GetInputRow(),
-        PAGE_INPUT_COL,
-        "[Space] to toggle RX; [R]eload interfaces; Set capture [F]ilter");
+    char status[256];
+    const uint32_t selectedPort = GetData().Ports.SelectedIdx();
+    bool hasSelection = false;
+    uint64_t oversized = 0;
+    uint64_t truncated = 0;
+    uint64_t rejected = 0;
+    uint64_t rxPackets = 0;
+    uint64_t rxBytes = 0;
+    uint64_t rxBitsPerSecond = 0;
+    std::string interfaceName;
+    GetData().Ports.LockPortList();
+    if (selectedPort < GetData().Ports.size())
+    {
+        PortPCAP *port = GetData().Ports.at(selectedPort);
+        if (port != nullptr)
+        {
+            hasSelection = true;
+            interfaceName = port->ifName;
+            oversized = port->oversizedPacketCount.load();
+            truncated = port->truncatedPacketCount.load();
+            rejected = port->parserRejectedPacketCount.load();
+            rxPackets = port->RxStats.TotalPkts();
+            rxBytes = port->RxStats.TotalDataBytes();
+            rxBitsPerSecond = port->RxStats.DataBandwidth();
+        }
+    }
+    GetData().Ports.UnlockPortList();
+
+    if (hasSelection)
+    {
+        snprintf(status, sizeof(status),
+            "[Space] RX [R]eload [F]ilter | %s rx=%llu pkts/%lluB %llubps over=%llu trunc=%llu reject=%llu",
+            interfaceName.c_str(),
+            static_cast<unsigned long long>(rxPackets),
+            static_cast<unsigned long long>(rxBytes),
+            static_cast<unsigned long long>(rxBitsPerSecond),
+            static_cast<unsigned long long>(oversized),
+            static_cast<unsigned long long>(truncated),
+            static_cast<unsigned long long>(rejected));
+    }
+    else
+    {
+        const std::string queryError = GetData().Ports.LastQueryError();
+        if (!queryError.empty())
+        {
+            snprintf(status, sizeof(status),
+                "[R]eload interfaces; no interfaces: %s",
+                queryError.c_str());
+        }
+        else
+        {
+            snprintf(status, sizeof(status),
+                "[R]eload interfaces; no selected interface");
+        }
+    }
+    if (m_pageCols > PAGE_INPUT_COL)
+    {
+        mvwaddnstr(m_pWin,
+            GetInputRow(),
+            PAGE_INPUT_COL,
+            status,
+            static_cast<int>(std::min<uint32_t>(
+                m_pageCols - PAGE_INPUT_COL,
+                static_cast<uint32_t>(sizeof(status) - 1))));
+    }
 }
 
 void PageIfaces::DrawHeaders()
@@ -239,8 +302,15 @@ bool PageIfaces::OnKeyPress(int ch)
     switch (ch)
     {
     case 'R':
-        GetData().LoadInterfaces();
-        NoticeMsg("Interfaces and addresses reloaded");
+        if (GetData().LoadInterfaces() == STATUS_OK)
+        {
+            NoticeMsg("Interfaces and addresses reloaded");
+        }
+        else
+        {
+            ErrorMsg("Unable to reload interfaces: %s",
+                GetData().Ports.LastQueryError().c_str());
+        }
         break;
 
     case ' ':

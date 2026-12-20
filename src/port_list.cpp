@@ -29,6 +29,7 @@ SOFTWARE.
 #include <pcap.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <memory>
 
 PortList::PortList()
 {
@@ -37,74 +38,137 @@ PortList::PortList()
 
 void PortList::CloseAll()
 {
-    for (auto it = begin(); it != end(); it++)
+    std::lock_guard<std::mutex> lifecycleLock(m_reloadMutex);
+    std::vector<PortPCAP *> ports;
     {
-        (*it)->PortClose();
+        std::lock_guard<std::recursive_mutex> lock(m_mutex);
+        ports.assign(begin(), end());
+    }
+    for (PortPCAP *port: ports)
+    {
+        port->PortClose();
     }
 }
 
-void PortList::QueryInterfaces()
+void PortList::UpdateStats()
 {
-    for (auto it = begin(); it != end(); it++)
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
+    for (PortPCAP *port: *this)
     {
-        (*it)->PortClose();
-        delete *it;
+        port->RxStats.UpdateBandwidth(3000);
+        port->TxStats.UpdateBandwidth(3000);
     }
-    clear();
+}
 
-    m_selectedIdx = 0;
-
+Status_t PortList::QueryInterfaces()
+{
+    std::lock_guard<std::mutex> lifecycleLock(m_reloadMutex);
     char pcap_errbuf[PCAP_ERRBUF_SIZE];
     pcap_errbuf[0] = '\0';
 
-    pcap_if_t *alldevsp; /* list of interfaces */
+    pcap_if_t *alldevsp = nullptr;
 
     if (pcap_findalldevs(&alldevsp, pcap_errbuf) < 0)
     {
-        fprintf(stderr, "%s", pcap_errbuf);
-        exit(1);
+        std::lock_guard<std::recursive_mutex> lock(m_mutex);
+        m_lastQueryError = pcap_errbuf;
+        if (m_lastQueryError.empty())
+        {
+            m_lastQueryError = "pcap_findalldevs failed";
+        }
+        fprintf(stderr, "Unable to query interfaces: %s\n",
+            m_lastQueryError.c_str());
+        return STATUS_ERROR;
     }
 
+    // Construct the replacement independently. If discovery or allocation
+    // fails, the current list remains usable.
+    std::vector<std::unique_ptr<PortPCAP>> staged;
     uint32_t id = 0;
-    for (pcap_if_t *pDev = alldevsp; pDev != NULL; pDev = pDev->next)
+    try
     {
-        struct pcap_addr *pcapaddr = pDev->addresses;
-
-        MACAddress mac;
-        IPv4Address ip;
-
-        if (STATUS_OK != GetMacAddress(pDev->name, mac))
+        for (pcap_if_t *pDev = alldevsp; pDev != nullptr; pDev = pDev->next)
         {
-            // printf("MAC address for device %s not found\r\n",
-            // pEntry->ifName); continue;
+            struct pcap_addr *pcapaddr = pDev->addresses;
+            MACAddress mac;
+            IPv4Address ip;
+
+            if (STATUS_OK != GetMacAddress(pDev->name, mac))
+            {
+                // Some pcap devices do not have a hardware address.
+            }
+
+            while (pcapaddr != nullptr)
+            {
+                if (pcapaddr->addr != nullptr &&
+                    pcapaddr->addr->sa_family == AF_INET)
+                {
+                    auto *ipsaddr =
+                        reinterpret_cast<sockaddr_in *>(pcapaddr->addr);
+                    ip.FromUint32(htonl(ipsaddr->sin_addr.s_addr));
+                    break;
+                }
+                pcapaddr = pcapaddr->next;
+            }
+
+            staged.push_back(std::make_unique<PortPCAP>(
+                id++, pDev->name, mac, ip));
         }
-
-        while (pcapaddr != NULL)
-        {
-            if (pcapaddr->addr->sa_family == AF_PACKET)
-            {
-                // TODO? sockaddr *ifsaddr = (sockaddr*) pcapaddr->addr;
-            }
-            if (pcapaddr->addr->sa_family == AF_INET)
-            {
-                sockaddr_in *ipsaddr = (sockaddr_in *)pcapaddr->addr;
-                ip.FromUint32(htonl(ipsaddr->sin_addr.s_addr));
-                break;
-            }
-            else if (pcapaddr->addr->sa_family == AF_INET6)
-            {
-                // TODO sockaddr_in6 *ip6saddr = (sockaddr_in6 *)pcapaddr->addr;
-            }
-            pcapaddr = pcapaddr->next;
-        }
-
-        PortPCAP *pEntry = new PortPCAP(id, pDev->name, mac, ip);
-
-        push_back(pEntry);
-        id++;
+    }
+    catch (...)
+    {
+        pcap_freealldevs(alldevsp);
+        std::lock_guard<std::recursive_mutex> lock(m_mutex);
+        m_lastQueryError = "Unable to allocate the replacement interface list";
+        return STATUS_ERROR;
     }
 
     pcap_freealldevs(alldevsp);
+
+    std::vector<PortPCAP *> replacement;
+    try
+    {
+        replacement.reserve(staged.size());
+        for (const auto &port: staged)
+        {
+            replacement.push_back(port.get());
+        }
+    }
+    catch (...)
+    {
+        std::lock_guard<std::recursive_mutex> lock(m_mutex);
+        m_lastQueryError = "Unable to allocate the replacement interface list";
+        return STATUS_ERROR;
+    }
+
+    for (auto &port: staged)
+    {
+        port.release();
+    }
+
+    std::vector<PortPCAP *> previous;
+    {
+        std::lock_guard<std::recursive_mutex> lock(m_mutex);
+        previous.swap(*this);
+        this->swap(replacement);
+        m_selectedIdx = 0;
+        m_lastQueryError.clear();
+    }
+
+    // Do not hold the list mutex while joining capture threads: a callback
+    // may be waiting for IsMACMe()/IsIPv4Me() to acquire that same mutex.
+    for (PortPCAP *port: previous)
+    {
+        port->PortClose();
+        delete port;
+    }
+    return STATUS_OK;
+}
+
+std::string PortList::LastQueryError() const
+{
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
+    return m_lastQueryError;
 }
 
 PortList::~PortList()
@@ -119,6 +183,7 @@ PortList::~PortList()
 
 void PortList::SetRxCallback(fPCAPRecvCallback rxCallback, void *pRef)
 {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
     for (auto it = begin(); it != end(); it++)
     {
         (*it)->SetRxCallback(rxCallback, pRef);
@@ -127,20 +192,22 @@ void PortList::SetRxCallback(fPCAPRecvCallback rxCallback, void *pRef)
 
 void PortList::SetTxCallback(fPCAPTransmitCallback txCallback, void *pRef)
 {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
     for (auto it = begin(); it != end(); it++)
     {
         (*it)->SetTxCallback(txCallback, pRef);
     }
 }
 
-
 uint32_t PortList::SelectedIdx()
 {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
     return m_selectedIdx;
 }
 
 void PortList::SetSelectedIdx(uint32_t selectedIdx)
 {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
     if (selectedIdx < size())
     {
         m_selectedIdx = selectedIdx;
@@ -159,27 +226,32 @@ void PortList::UnlockPortList()
 
 void PortList::Home()
 {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
     m_selectedIdx = 0;
 }
 
 void PortList::End()
 {
-    m_selectedIdx = size() - 1;
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
+    m_selectedIdx = empty() ? 0 : static_cast<uint32_t>(size() - 1);
 }
 
 void PortList::LineUp()
 {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
     m_selectedIdx = (m_selectedIdx > 0) ? m_selectedIdx - 1 : 0;
 }
 
 void PortList::LineDown()
 {
-    m_selectedIdx =
-        (m_selectedIdx + 1 < size()) ? m_selectedIdx + 1 : size() - 1;
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
+    m_selectedIdx = (!empty() && m_selectedIdx + 1 < size()) ?
+        m_selectedIdx + 1 : (empty() ? 0 : static_cast<uint32_t>(size() - 1));
 }
 
 bool PortList::IsMACMe(const MACAddress &mac) const
 {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
     for (auto it = begin(); it != end(); it++)
     {
         if ((*it)->macAddress == mac)
@@ -192,6 +264,7 @@ bool PortList::IsMACMe(const MACAddress &mac) const
 
 bool PortList::IsIPv4Me(const IPv4Address &ip) const
 {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
     for (auto it = begin(); it != end(); it++)
     {
         if ((*it)->ipAddress == ip)
@@ -204,6 +277,7 @@ bool PortList::IsIPv4Me(const IPv4Address &ip) const
 
 uint32_t PortList::CapturingCount()
 {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
     uint32_t cnt = 0;
     for (auto it = begin(); it != end(); it++)
     {
@@ -217,6 +291,7 @@ uint32_t PortList::CapturingCount()
 
 uint32_t PortList::TransmittingCount()
 {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
     uint32_t cnt = 0;
     for (auto it = begin(); it != end(); it++)
     {

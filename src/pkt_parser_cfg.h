@@ -44,9 +44,12 @@ class PktParserCfg
   public:
     PktParserCfg();
     ~PktParserCfg();
+    PktParserCfg(const PktParserCfg &) = delete;
+    PktParserCfg &operator=(const PktParserCfg &) = delete;
     int LoadFile(const std::string &filePath);
     int ProcessConfig(void);
     void Clear(void);
+    void Swap(PktParserCfg &other) noexcept;
 
     PktParserCfgNode *Start(void);
     void SetStart(PktParserCfgNode *pStartNode);

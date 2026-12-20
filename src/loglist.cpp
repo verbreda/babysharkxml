@@ -32,7 +32,6 @@ LogList::LogList()
 {
     m_nextIdx = 0;
     m_nextPktNo = 0;
-    m_count = 0;
 }
 
 LogList::~LogList()
@@ -41,6 +40,11 @@ LogList::~LogList()
 
 void LogList::Clear()
 {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    for (auto &entry: m_list)
+    {
+        entry.pkt.clear();
+    }
     m_count = 0;
     m_nextIdx = 0;
     m_nextPktNo = 0;
@@ -48,7 +52,7 @@ void LogList::Clear()
 
 void LogList::AddEntry(const PktData & pktData, struct timeval ts)
 {
-    LockList();
+    std::lock_guard<std::mutex> lock(m_mutex);
     m_list[m_nextIdx].pkt = pktData;
     m_list[m_nextIdx].pktNo = m_nextPktNo;
     m_list[m_nextIdx].ts = ts;
@@ -60,7 +64,6 @@ void LogList::AddEntry(const PktData & pktData, struct timeval ts)
         m_count++;
     }
 
-    UnlockList();
 }
 
 struct LogEntry *LogList::GetItemFromHead(uint32_t idx)

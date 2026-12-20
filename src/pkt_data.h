@@ -26,7 +26,9 @@
 #define PKTDATA_H
 
 #include <orderedhashmap.h>
+#include <memory>
 #include <string>
+#include <vector>
 
 #include "pkt_data_value.h"
 #include <iostream>
@@ -41,13 +43,16 @@ class PktData : public PktDataMap
 
     std::size_t m_hash = 0;
 
-    uint32_t m_rawPktLenB;
-    uint8_t *m_pRawPkt;
+    std::shared_ptr<std::vector<uint8_t>> m_rawPkt;
+    uint32_t m_rawPktLenB = 0;
 
   public:
     PktData();
     PktData(uint32_t srcPortIdx, const uint8_t *pRawPkt, uint32_t rawPktLenB);
     PktData(const PktData &) = default;
+    PktData(PktData &&) noexcept = default;
+    PktData &operator=(const PktData &) = default;
+    PktData &operator=(PktData &&) noexcept = default;
     ~PktData();
 
     uint32_t SrcPort(void) const
@@ -58,6 +63,7 @@ class PktData : public PktDataMap
     void SetRawPktData(const uint8_t *pRawPkt, uint32_t rawPktLenB);
 
     const uint8_t *RawPkt(void) const;
+    std::shared_ptr<const std::vector<uint8_t>> RawPktShared(void) const;
     uint32_t RawPktLengthB(void) const;
 
     void clear(void);

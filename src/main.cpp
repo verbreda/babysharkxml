@@ -30,6 +30,12 @@ int main(int argc, char *argv[])
 {
     (void)argc;  // Suppress unused parameter warning
     (void)argv;  // Suppress unused parameter warning
+    if (!InstallTerminationSignalHandlers())
+    {
+        std::cerr << "Unable to install termination signal handlers\n";
+        return 1;
+    }
+
     Data g_data;
     Pages pages(g_data);
 
@@ -37,5 +43,7 @@ int main(int argc, char *argv[])
 
     guiThread.join();
 
-    return 0;
+    const int signalNumber = TerminationSignal();
+    ShutdownTerminationSignalHandlers();
+    return signalNumber == 0 ? 0 : 128 + signalNumber;
 }

@@ -32,7 +32,118 @@ SOFTWARE.
 #include "page_options.h"
 #include "page_raw.h"
 #include "page_stats.h"
+#include <cerrno>
+#include <csignal>
+#include <cstring>
+#include <fcntl.h>
 #include <unistd.h>
+
+static int g_signalPipe[2] = {-1, -1};
+static volatile sig_atomic_t g_terminationSignal = 0;
+static const int g_handledSignals[] = {SIGTERM, SIGHUP, SIGINT};
+static struct sigaction g_previousSignalActions[
+    sizeof(g_handledSignals) / sizeof(g_handledSignals[0])];
+static size_t g_installedSignalCount = 0;
+
+static void OnTerminationSignal(int signalNumber)
+{
+    const int savedErrno = errno;
+    g_terminationSignal = signalNumber;
+    if (g_signalPipe[1] >= 0)
+    {
+        const unsigned char signalByte =
+            static_cast<unsigned char>(signalNumber);
+        (void)write(g_signalPipe[1], &signalByte, sizeof(signalByte));
+    }
+    errno = savedErrno;
+}
+
+bool InstallTerminationSignalHandlers()
+{
+    const size_t signalCount =
+        sizeof(g_handledSignals) / sizeof(g_handledSignals[0]);
+    if (g_installedSignalCount == signalCount)
+    {
+        return true;
+    }
+    if (g_signalPipe[0] < 0 && pipe(g_signalPipe) != 0)
+    {
+        return false;
+    }
+
+    for (int descriptor: g_signalPipe)
+    {
+        const int statusFlags = fcntl(descriptor, F_GETFL, 0);
+        const int descriptorFlags = fcntl(descriptor, F_GETFD, 0);
+        if (statusFlags < 0 || descriptorFlags < 0 ||
+            fcntl(descriptor, F_SETFL, statusFlags | O_NONBLOCK) < 0 ||
+            fcntl(descriptor, F_SETFD, descriptorFlags | FD_CLOEXEC) < 0)
+        {
+            close(g_signalPipe[0]);
+            close(g_signalPipe[1]);
+            g_signalPipe[0] = g_signalPipe[1] = -1;
+            return false;
+        }
+    }
+
+    struct sigaction action = {};
+    action.sa_handler = OnTerminationSignal;
+    sigemptyset(&action.sa_mask);
+
+    g_terminationSignal = 0;
+    unsigned char staleByte = 0;
+    while (read(g_signalPipe[0], &staleByte, sizeof(staleByte)) > 0)
+    {
+    }
+
+    for (size_t i = 0; i < signalCount; ++i)
+    {
+        if (sigaction(g_handledSignals[i], &action,
+                &g_previousSignalActions[i]) != 0)
+        {
+            while (g_installedSignalCount > 0)
+            {
+                --g_installedSignalCount;
+                sigaction(g_handledSignals[g_installedSignalCount],
+                    &g_previousSignalActions[g_installedSignalCount], nullptr);
+            }
+            return false;
+        }
+        ++g_installedSignalCount;
+    }
+    return true;
+}
+
+int ConsumeTerminationSignal()
+{
+    if (g_signalPipe[0] >= 0)
+    {
+        unsigned char signalByte = 0;
+        while (read(g_signalPipe[0], &signalByte, sizeof(signalByte)) > 0)
+        {
+            // Drain the pipe; the sig_atomic_t stores the last signal.
+        }
+    }
+    return static_cast<int>(g_terminationSignal);
+}
+
+int TerminationSignal()
+{
+    return static_cast<int>(g_terminationSignal);
+}
+
+void ShutdownTerminationSignalHandlers()
+{
+    while (g_installedSignalCount > 0)
+    {
+        --g_installedSignalCount;
+        sigaction(g_handledSignals[g_installedSignalCount],
+            &g_previousSignalActions[g_installedSignalCount], nullptr);
+    }
+    // Keep the pipe descriptors open: a handler that was already running on
+    // another thread may still be writing to the pipe while dispositions are
+    // restored. The process reclaims them at exit.
+}
 
 static const char *g_shark =
     " ____          ______     __   _____ _    _          _____  _  __\n"
@@ -532,6 +643,12 @@ void Pages::GuiThread(void)
 
     while (m_data.IsRunning())
     {
+        if (ConsumeTerminationSignal() != 0)
+        {
+            m_data.StopThreads();
+            break;
+        }
+
         int seqCnt = 0;
         int keySeq[6] = {0};
 

@@ -2,6 +2,15 @@
     <field name="type" type="unsigned" format="dec" lengthBytes="1" />
     <field name="max-response-time" type="unsigned" format="dec" lengthBytes="1" />
     <field name="checksum" type="unsigned" format="hex" lengthBytes="2" />
+    <decision name="IsV3Report" compareField="igmp.type"
+        compareValue="34" trueNext="igmp-v3-report" falseNext="igmp-body" />
+</format>
+<format name="igmp-body">
     <field name="group-address" type="ipv4-address" lengthBytes="4" />
     <field name="payload" type="bytearray" format="hex" next="DONE" />
+</format>
+<format name="igmp-v3-report">
+    <field name="reserved" type="unsigned" format="hex" lengthBytes="2" />
+    <field name="record-count" type="unsigned" format="dec" lengthBytes="2" />
+    <field name="group-records" type="bytearray" format="igmpv3-records" next="DONE" />
 </format>

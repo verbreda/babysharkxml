@@ -86,7 +86,7 @@ void PageRaw::DrawData()
     wclrtobot(m_pWin);
 
     row = HEADER_ROW_START;
-    uint32_t col = m_pageCols - 21;
+    uint32_t col = (m_pageCols > 21) ? m_pageCols - 21 : 0;
 
     wmove(m_pWin, row, col);
 
@@ -185,7 +185,7 @@ void PageRaw::DrawData()
 
         if ((GetPacketView() == PacketViewHex))
         {
-            m_pktDataRows = pPkt->RawPktLengthB() / 16;
+            m_pktDataRows = (pPkt->RawPktLengthB() + 15) / 16;
             DrawPacketHexView(*pPkt,
                 PKT_VIEW_START,
                 0,
@@ -282,8 +282,13 @@ bool PageRaw::OnKeyPress(int ch)
     switch (ch)
     {
     case 'F':
+        GetData().Streams.LockList();
         pItem = GetData().Streams.GetSelectedItem();
-        pItem->SetLocked(!pItem->IsLocked());
+        if (pItem != nullptr)
+        {
+            pItem->SetLocked(!pItem->IsLocked());
+        }
+        GetData().Streams.UnlockList();
         return true;
 
         break;

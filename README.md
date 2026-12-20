@@ -35,35 +35,19 @@ The following prerequites must be installed:
 
 Run the `build_all.sh` script to build both the debug and release versions as well as the .deb installer.
 
-## Building with unit tests
+## Building and running tests
 
-The following additional prerequisites must be installed to build the unit tests:
-
-* govr
-* lcov
-
-From the root of the cloned directory, initialize and update the googletest-src git submodule:
+The packet parser regression tests are built with CTest; no test submodule is
+required:
 
 ```bash
-git submodule update --init
+cmake -S . -B build/debug -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
+cmake --build build/debug
+ctest --test-dir build/debug --output-on-failure
 ```
 
-Create and change to the debug build directory and initialize CMake build type as `tests`:
-
-```bash
-mkdir -p build/debug
-cd build/debug
-
-cmake -DCMAKE_BUILD_TYPE=tests ../..
-make
-
-```
-
-The unit test executable is located here:
-
-```bash
-./parsers/parser_tests
-```
+The tests cover dynamic byte-array serialization, IPv4 options lengths, invalid
+header lengths, truncated packets, and packet-buffer lifetime across copies.
 
 
 Since this program requires root (sudo) access to open raw sockets, gdb needs to 

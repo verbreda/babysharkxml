@@ -59,11 +59,13 @@ class PktStats
 
     uint64_t GetLastUpdateTimeMS(void)
     {
+        std::lock_guard<std::mutex> lock(m_mutex);
         return m_lastUpdateTimeMS;
     }
 
     uint64_t TotalDataBytes()
     {
+        std::lock_guard<std::mutex> lock(m_mutex);
         return m_totalDataBytes;
     }
 
@@ -71,36 +73,43 @@ class PktStats
 
     uint64_t TotalWireBytes()
     {
+        std::lock_guard<std::mutex> lock(m_mutex);
         return m_totalWireBytes;
     }
 
     uint64_t TotalPkts()
     {
+        std::lock_guard<std::mutex> lock(m_mutex);
         return m_totalPkts;
     }
 
     uint64_t AgeMS()
     {
+        std::lock_guard<std::mutex> lock(m_mutex);
         return m_ageUS / 1000;
     }
 
     uint64_t PeakDataBandwidth(void)
     {
+        std::lock_guard<std::mutex> lock(m_mutex);
         return m_bpsDataPeak;
     }
 
     uint64_t DataBandwidth(void)
     {
+        std::lock_guard<std::mutex> lock(m_mutex);
         return m_bpsDataLast;
     }
 
     uint64_t PeakWireBandwidth(void)
     {
+        std::lock_guard<std::mutex> lock(m_mutex);
         return m_bpsWirePeak;
     }
 
     uint64_t WireBandwidth(void)
     {
+        std::lock_guard<std::mutex> lock(m_mutex);
         return m_bpsWireLast;
     }
 

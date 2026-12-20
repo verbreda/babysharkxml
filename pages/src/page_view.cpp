@@ -36,7 +36,8 @@ PageView::PageView(WINDOW *pWin,
     uint32_t cols,
     Data &data,
     TableConfig *pTableCfg) :
-    PageBase(pWin, rows, cols, data, pTableCfg->GetName())
+    PageBase(pWin, rows, cols, data, pTableCfg->GetName()),
+    m_scrollStartIdx(0)
 {
     m_pTableCfg = pTableCfg;
     m_viewColCount = cols;
@@ -401,8 +402,13 @@ bool PageView::OnKeyPress(int ch)
         break;
 
     case 'F':
+        GetData().Streams.LockList();
         pItem = GetData().Streams.GetSelectedItem();
-        pItem->SetLocked(!pItem->IsLocked());
+        if (pItem != nullptr)
+        {
+            pItem->SetLocked(!pItem->IsLocked());
+        }
+        GetData().Streams.UnlockList();
         return true;
         break;
 

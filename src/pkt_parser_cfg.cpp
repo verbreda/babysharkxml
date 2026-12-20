@@ -27,6 +27,7 @@
 #include "common.h"
 #include <algorithm>
 #include <iostream>
+#include <limits>
 #include <string>
 
 #include <tinyxml2.h>
@@ -185,14 +186,45 @@ PktParserCfgField *PktParserCfg::ParseField(PktParserCfgFormat *pFormat,
                   << "ERROR: node missing type attribute" << std::endl;
         return NULL;
     }
+    if (DataTypeFromString(nodeType) == DataTypeUnknown)
+    {
+        std::cerr << "ERROR: unsupported field type " << nodeType
+                  << " for field " << nodeName << std::endl;
+        return nullptr;
+    }
 
     nodeFormat = pNode->Attribute("format");
     if (!nodeFormat)
     {
-        nodeFormat = "default";
+        nodeFormat = "";
+    }
+    if (nodeFormat[0] != '\0' && std::string(nodeFormat) != "default" &&
+        DataFormatFromString(nodeFormat) == DataFormatUnknown)
+    {
+        std::cerr << "ERROR: unsupported field format " << nodeFormat
+                  << " for field " << nodeName << std::endl;
+        return nullptr;
     }
 
     lengthField = pNode->Attribute("lengthField");
+    if (lengthField != nullptr && lengthField[0] == '\0')
+    {
+        std::cerr << "ERROR: empty lengthField for field " << nodeName
+                  << std::endl;
+        return nullptr;
+    }
+
+    const bool hasLengthBytes = pNode->Attribute("lengthBytes") != nullptr;
+    const bool hasLengthBits = pNode->Attribute("lengthBits") != nullptr;
+    const uint32_t lengthModes = static_cast<uint32_t>(lengthField != nullptr) +
+        static_cast<uint32_t>(hasLengthBytes) +
+        static_cast<uint32_t>(hasLengthBits);
+    if (lengthModes > 1)
+    {
+        std::cerr << "ERROR: field " << nodeName
+                  << " specifies multiple length attributes" << std::endl;
+        return nullptr;
+    }
 
     if (lengthField != NULL)
     {
@@ -200,11 +232,23 @@ PktParserCfgField *PktParserCfg::ParseField(PktParserCfgFormat *pFormat,
     else if (XML_SUCCESS ==
         pNode->QueryUnsignedAttribute("lengthBytes", &lengthBytes))
     {
+        if (lengthBytes > std::numeric_limits<uint32_t>::max() / 8)
+        {
+            std::cerr << "ERROR: lengthBytes is too large for field "
+                      << nodeName << std::endl;
+            return nullptr;
+        }
         lengthBits = lengthBytes * 8;
     }
     else if (XML_SUCCESS ==
         pNode->QueryUnsignedAttribute("lengthBits", &lengthBits))
     {
+    }
+    else if (hasLengthBytes || hasLengthBits)
+    {
+        std::cerr << "ERROR: invalid length attribute for field " << nodeName
+                  << std::endl;
+        return nullptr;
     }
     else
     {
@@ -213,6 +257,14 @@ PktParserCfgField *PktParserCfg::ParseField(PktParserCfgFormat *pFormat,
             << " node missing lengthBytes, lengthBits, or lengthField attribute"
             << std::endl
             << "Will default to remaining length of packet" << std::endl;
+    }
+
+    if (lengthField == nullptr &&
+        lengthBits > ETH_MAX_PKT_LEN_B * 8u)
+    {
+        std::cerr << "ERROR: field " << nodeName
+                  << " exceeds maximum packet size" << std::endl;
+        return nullptr;
     }
 
     hashed = pNode->Attribute("hash");
@@ -252,7 +304,11 @@ PktParserCfgField *PktParserCfg::ParseField(PktParserCfgFormat *pFormat,
 
     if (defaultValue)
     {
-        pNewField->SetDefaultValue(std::string(defaultValue));
+        if (!pNewField->SetDefaultValue(std::string(defaultValue)))
+        {
+            delete pNewField;
+            return nullptr;
+        }
     }
 
     nodeColor = pNode->Attribute("color");
@@ -287,6 +343,13 @@ PktParserCfgDecision *PktParserCfg::ParseDecision(PktParserCfgFormat *pFormat,
 
     compareFieldStr = pNode->Attribute("compareField");
     compareValueStr = pNode->Attribute("compareValue");
+    if (compareFieldStr == nullptr || compareValueStr == nullptr)
+    {
+        std::cerr << "ERROR: decision node requires compareField and "
+                     "compareValue attributes"
+                  << std::endl;
+        return nullptr;
+    }
 
     trueNext = pNode->Attribute("trueNext");
     std::string trueNextString = "";
@@ -401,6 +464,17 @@ int PktParserCfg::ProcessConfig(void)
                     return -1;
                 }
 
+                PktParserCfgField *pLengthField =
+                    dynamic_cast<PktParserCfgField *>(pLengthNode);
+                if (pLengthField == nullptr ||
+                    pLengthField->DataType() != DataTypeUnsigned)
+                {
+                    std::cerr << "ERROR length node "
+                              << pFieldPtr->LengthString()
+                              << " must be an unsigned field" << std::endl;
+                    return -1;
+                }
+
                 pFieldPtr->SetLengthNode(pLengthNode);
             }
         }
@@ -503,6 +577,12 @@ int PktParserCfg::ProcessConfig(void)
     }
 
     m_pStartNode = FindNodeByName("eth.dst-mac");
+    if (m_pStartNode == nullptr)
+    {
+        std::cerr << "ERROR: parser config has no eth.dst-mac start field"
+                  << std::endl;
+        return -1;
+    }
 
     return 0;
 }
@@ -534,11 +614,6 @@ PktParserCfgNode *PktParserCfg::FindNodeByName(const std::string &name)
 {
     for (PktParserCfgNode *pNode: m_allNodes)
     {
-        if (name == "mpls[0].label")
-        {
-            static int bob = 2;
-            bob += 2;
-        }
         std::string cmp1 = name;
         std::string cmp2 = pNode->FullName();
 
@@ -565,6 +640,14 @@ void PktParserCfg::Clear(void)
 
     m_formats.clear();
     m_pStartNode = NULL;
+}
+
+void PktParserCfg::Swap(PktParserCfg &other) noexcept
+{
+    using std::swap;
+    swap(m_pStartNode, other.m_pStartNode);
+    m_formats.swap(other.m_formats);
+    m_allNodes.swap(other.m_allNodes);
 }
 
 PktParserCfg::~PktParserCfg()

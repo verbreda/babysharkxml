@@ -29,7 +29,9 @@ SOFTWARE.
 #include "ipv4_address.h"
 #include "mac_address.h"
 #include "pkt_parser.h"
+#include "pktstats.h"
 #include <mutex>
+#include <atomic>
 #include <net/if.h>
 #include <pcap.h>
 #include <thread>
@@ -38,7 +40,7 @@ SOFTWARE.
 
 class PortPCAP;
 
-typedef void (*fPCAPRecvCallback)(PortPCAP *,
+typedef bool (*fPCAPRecvCallback)(PortPCAP *,
     void *pRef,
     uint8_t *,
     uint32_t,
@@ -49,12 +51,13 @@ typedef void (
 class PortPCAP
 {
     std::mutex m_mutex;
+    std::mutex m_lifecycleMutex;
+    std::mutex m_captureMutex;
     pcap_t *m_pcap;
-    struct bpf_program m_pcapFilter;
     bpf_u_int32 m_pcapMask;
     bpf_u_int32 m_pcapNet;
 
-    char m_filterStr[256];
+    std::string m_filterStr;
 
     char m_pcap_errbuf[PCAP_ERRBUF_SIZE];
     // PktDef m_txPktDef;
@@ -74,8 +77,13 @@ class PortPCAP
     fPCAPTransmitCallback m_txCallback;
     void *m_pRef;
 
-    bool isActive = false;
-    bool isTxActive = false;
+    std::atomic<bool> isActive{false};
+    std::atomic<bool> isTxActive{false};
+    std::atomic<uint64_t> oversizedPacketCount{0};
+    std::atomic<uint64_t> truncatedPacketCount{0};
+    std::atomic<uint64_t> parserRejectedPacketCount{0};
+    PktStats RxStats;
+    PktStats TxStats;
 
   public:
     PortPCAP(uint32_t _id, const char *_name, MACAddress _mac, IPv4Address _ip);
@@ -88,7 +96,7 @@ class PortPCAP
     Status_t PortOpen();
     Status_t PortClose();
     uint32_t PortRecvRawPacket(uint8_t *pBuffer, struct timeval *pTS);
-    void StartCapture();
+    Status_t StartCapture();
     void StopCapture();
     Status_t StartTransmit();
     void StopTransmit();

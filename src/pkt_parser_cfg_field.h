@@ -112,7 +112,7 @@ class PktParserCfgField : public PktParserCfgNode
         return m_lengthString;
     };
 
-    void SetDefaultValue(const std::string & defaultValueStr);
+    bool SetDefaultValue(const std::string &defaultValueStr);
 
     const PktDataValue & DefaultValue(void) const
     {

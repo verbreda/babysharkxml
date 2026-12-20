@@ -29,17 +29,19 @@ SOFTWARE.
 #include "pkt_data.h"
 #include "pktstats.h"
 #include <mutex>
+#include <memory>
 
 class StreamItem : public PktStats
 {
-    PktData *m_pLastPktData;
+    std::unique_ptr<PktData> m_pLastPktData;
     bool m_isInUse;
     bool m_isLocked;
     std::mutex m_mutex;
 
   public:
     StreamItem();
-    StreamItem(const StreamItem &other);
+    StreamItem(const StreamItem &other) = delete;
+    StreamItem &operator=(const StreamItem &other) = delete;
 
     ~StreamItem();
 
@@ -49,7 +51,7 @@ class StreamItem : public PktStats
     bool IsLocked();
     void SetInUse(bool inUse);
     void SetLocked(bool locked);
-    void SetLastParsedPkt(PktData *pPktData);
+    void SetLastParsedPkt(std::unique_ptr<PktData> pPktData);
 
     PktData *LastPktData() const;
 

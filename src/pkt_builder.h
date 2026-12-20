@@ -27,6 +27,7 @@
 
 #include "common.h"
 #include <ostream>
+#include <vector>
 
 class PktParserCfg;
 class PktParserCfgNode;
@@ -40,6 +41,15 @@ class PktBuilder
   public:
     PktBuilder();
     void BuildPacket(PktParserCfg *pParser, PktData *pData);
+    uint32_t PacketLengthBytes() const
+    {
+        return (m_pktLengthBits + 7) / 8;
+    }
+    std::vector<uint8_t> PacketData() const
+    {
+        return std::vector<uint8_t>(m_pktBuffer,
+            m_pktBuffer + PacketLengthBytes());
+    }
 
     friend std::ostream &operator<<(std::ostream &os,
         const PktBuilder &pktBuilder);

@@ -26,21 +26,15 @@ SOFTWARE.
 #include <cstdlib>
 #include <cstring>
 
-void StreamItem::SetLastParsedPkt(PktData *pLastPktData)
+void StreamItem::SetLastParsedPkt(std::unique_ptr<PktData> pLastPktData)
 {
-    m_mutex.lock();
-    if (m_pLastPktData)
-    {
-        delete m_pLastPktData;
-    }
-    m_pLastPktData = pLastPktData;
-    m_mutex.unlock();
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_pLastPktData = std::move(pLastPktData);
 }
 
 
 StreamItem::StreamItem()
 {
-    m_pLastPktData = NULL;
     m_isLocked = false;
     Clear();
 }
@@ -52,16 +46,11 @@ StreamItem::~StreamItem()
 
 void StreamItem::Clear()
 {
-    while (m_isLocked)
-    {
-    }
-
-    if (m_pLastPktData)
-    {
-        delete m_pLastPktData;
-        m_pLastPktData = NULL;
-    }
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_pLastPktData.reset();
+    ClearStats();
     m_isInUse = false;
+    m_isLocked = false;
 }
 
 bool StreamItem::IsInUse()
@@ -93,15 +82,7 @@ void StreamItem::SetLocked(bool locked)
 
 PktData *StreamItem::LastPktData() const
 {
-    return m_pLastPktData;
-}
-
-
-StreamItem::StreamItem(const StreamItem &other) :
-    m_pLastPktData(other.LastPktData()),
-    m_isInUse(other.m_isInUse),
-    m_isLocked(other.m_isLocked)
-{
+    return m_pLastPktData.get();
 }
 
 

@@ -1,0 +1,24 @@
+Architecture improvements to consider
+======================================
+
+1. [ ] Make parser schemas immutable and move array/index state into a per-packet
+    context. This would remove the global parser mutex and allow interfaces to
+    parse concurrently.
+
+2. [ ] Separate packet capture, parsing, flow aggregation, and UI delivery. Use a
+    bounded queue between capture and parsing so backpressure and packet drops
+    are explicit.
+
+3. [ ] Replace raw-pointer getters with snapshots or scoped accessors so callers
+    cannot retain stream or log references after their locks are released.
+
+4. [ ] Represent protocol lengths declaratively. Replace IPv4/UDP-specific length
+    special cases with schema-defined units and adjustments.
+
+5. [ ] Make the entire configuration reload atomic, including table layouts and UI
+    pages. Parser and transmit configurations are staged now, but active table
+    pages are not rebuilt on reload.
+
+6. [ ] Expand automated checks with ThreadSanitizer coverage, property-based or
+    fuzz testing for parser configurations and packet bytes, and tests for
+    packet-capture truncation behavior.

@@ -39,29 +39,31 @@ StreamList::StreamList()
 
 StreamList::~StreamList()
 {
-    LockList();
+    std::lock_guard<std::mutex> lock(m_mutex);
     for (uint32_t i = 0; i < STREAM_MAX_COUNT; i++)
     {
         delete m_list[i];
     }
-    UnlockList();
 }
 
 void StreamList::Clear()
 {
+    std::lock_guard<std::mutex> lock(m_mutex);
     for (uint32_t i = 0; i < STREAM_MAX_COUNT; i++)
     {
         m_list[i]->Clear();
     }
 }
 
-void StreamList::updateEntry(struct StreamItem *pItem, PktData *pPktData)
+void StreamList::updateEntry(struct StreamItem *pItem,
+    std::unique_ptr<PktData> pPktData)
 {
-    pItem->SetLastParsedPkt(pPktData);
-    pItem->AddToStats(pPktData->RawPktLengthB());
+    const uint32_t packetLength = pPktData->RawPktLengthB();
+    pItem->SetLastParsedPkt(std::move(pPktData));
+    pItem->AddToStats(packetLength);
 }
 
-void StreamList::addEntry(PktData *pPktData)
+void StreamList::addEntry(std::unique_ptr<PktData> pPktData)
 {
     for (uint32_t i = 0; i < STREAM_MAX_COUNT; i++)
     {
@@ -70,33 +72,35 @@ void StreamList::addEntry(PktData *pPktData)
             m_list[i]->ClearStats();
             m_list[i]->SetInUse(true);
 
-            updateEntry(m_list[i], pPktData);
+            updateEntry(m_list[i], std::move(pPktData));
             return;
         }
     }
 }
 
-void StreamList::AddOrUpdate(PktData *pPktData)
+void StreamList::AddOrUpdate(std::unique_ptr<PktData> pPktData)
 {
-    LockList();
+    if (!pPktData)
+    {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(m_mutex);
     for (uint32_t i = 0; i < STREAM_MAX_COUNT; i++)
     {
         if ((m_list[i]->IsInUse()) &&
             (m_list[i]->LastPktData()->hash() == pPktData->hash()))
         {
-            updateEntry(m_list[i], pPktData);
-            UnlockList();
+            updateEntry(m_list[i], std::move(pPktData));
             return;
         }
     }
 
-    addEntry(pPktData);
-    UnlockList();
+    addEntry(std::move(pPktData));
 }
 
 void StreamList::RemoveOld(uint64_t ageMS)
 {
-    LockList();
+    std::lock_guard<std::mutex> lock(m_mutex);
     for (uint32_t i = 0; i < STREAM_MAX_COUNT; i++)
     {
         if ((m_list[i]->IsInUse()) && (m_list[i]->AgeMS() >= ageMS))
@@ -105,7 +109,6 @@ void StreamList::RemoveOld(uint64_t ageMS)
         }
     }
 
-    UnlockList();
 }
 
 struct StreamItem *StreamList::GetItem(uint32_t idx)
@@ -120,7 +123,7 @@ struct StreamItem *StreamList::GetSelectedItem(void)
 
 void StreamList::Sort(const std::string &fieldName, bool desc)
 {
-    LockList();
+    std::lock_guard<std::mutex> lock(m_mutex);
     bool swap = false;
     do
     {
@@ -161,11 +164,11 @@ void StreamList::Sort(const std::string &fieldName, bool desc)
         }
     }
     while (swap == true);
-    UnlockList();
 }
 
 void StreamList::ClearStats()
 {
+    std::lock_guard<std::mutex> lock(m_mutex);
     for (uint32_t i = 0; i < STREAM_MAX_COUNT; i++)
     {
         m_list[i]->ClearStats();
@@ -174,6 +177,7 @@ void StreamList::ClearStats()
 
 void StreamList::UpdateStats()
 {
+    std::lock_guard<std::mutex> lock(m_mutex);
     for (uint32_t i = 0; i < STREAM_MAX_COUNT; i++)
     {
         if (m_list[i]->IsInUse())

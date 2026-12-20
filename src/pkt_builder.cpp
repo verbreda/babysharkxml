@@ -25,6 +25,7 @@
 #include "pkt_builder.h"
 #include "pkt_data.h"
 #include "pkt_parser.h"
+#include <cstring>
 #include <iomanip>
 
 static bool HasDataForNode(const PktData *pData, const PktParserCfgNode *pNode)
@@ -250,6 +251,7 @@ PktParserCfgNode *PktBuilder::BuildFieldNode(PktParserCfgNode *pNode,
 void PktBuilder::BuildPacket(PktParserCfg *pParser, PktData *pData)
 {
     m_pktLengthBits = 0;
+    std::memset(m_pktBuffer, 0, sizeof(m_pktBuffer));
 
     AutoFill(pParser, pData);
 
@@ -278,9 +280,8 @@ void PktBuilder::BuildPacket(PktParserCfg *pParser, PktData *pData)
     }
 }
 
-PktBuilder::PktBuilder()
+PktBuilder::PktBuilder() : m_pktBuffer{}, m_pktLengthBits(0)
 {
-    m_pktLengthBits = 0;
 }
 
 std::ostream &operator<<(std::ostream &os, const PktBuilder &pktBuilder)

@@ -33,13 +33,16 @@ PktParserCfgField::PktParserCfgField(PktParserCfgFormat *pFormat,
     bool isHashed,
     uint32_t lengthBits,
     const std::string & nextString) :
-    PktParserCfgNode(pFormat, PktParserCfgNodeTypeField, name)
+    PktParserCfgNode(pFormat, PktParserCfgNodeTypeField, name),
+    m_color(ColorDefault),
+    m_pNextNode(nullptr),
+    m_pLengthNode(nullptr)
 {
     m_dataType = DataTypeFromString(dataType);
     m_dataFormat = DataFormatFromString(dataFormat);
     if (m_dataFormat == DataFormatUnknown)
     {
-        m_dataFormat = DataFormatFromString(dataFormat);
+        m_dataFormat = DataTypeDefaultFormat(m_dataType);
     }
     m_isHashed = isHashed;
     m_lengthBits = lengthBits;
@@ -54,13 +57,16 @@ PktParserCfgField::PktParserCfgField(PktParserCfgFormat *pFormat,
     bool isHashed,
     const std::string & lengthField,
     const std::string & nextString) :
-    PktParserCfgNode(pFormat, PktParserCfgNodeTypeField, name)
+    PktParserCfgNode(pFormat, PktParserCfgNodeTypeField, name),
+    m_color(ColorDefault),
+    m_pNextNode(nullptr),
+    m_pLengthNode(nullptr)
 {
     m_dataType = DataTypeFromString(dataType);
     m_dataFormat = DataFormatFromString(dataFormat);
     if (m_dataFormat == DataFormatUnknown)
     {
-        m_dataFormat = DataFormatFromString(dataFormat);
+        m_dataFormat = DataTypeDefaultFormat(m_dataType);
     }
     m_isHashed = isHashed;
     m_lengthBits = 0;
@@ -94,12 +100,14 @@ uint32_t PktParserCfgField::BitCount(void) const
     return m_lengthBits;
 }
 
-void PktParserCfgField::SetDefaultValue(const std::string & defaultValueStr)
+bool PktParserCfgField::SetDefaultValue(const std::string &defaultValueStr)
 {
     m_defaultValue = PktDataValue(this);
     if (0 != m_defaultValue.FromString(defaultValueStr))
     {
         std::cerr << "ERROR: could not parse default value " << defaultValueStr
                   << " for field " << FullName() << std::endl;
+        return false;
     }
+    return true;
 }

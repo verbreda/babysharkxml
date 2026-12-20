@@ -11,7 +11,7 @@
  * furnished to do so, subject to the following conditions:
  *
  * The above copyright notice and this permission notice shall be included in
- *all copies or substantial portions of the Software.
+ * all copies or substantial portions of the Software.
  *
  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
  * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
@@ -25,137 +25,162 @@
 #include "pkt_parser.h"
 #include "pkt_data.h"
 #include <iostream>
+#include <limits>
 
-PktData *PktParser::ParsePkt(PktParserCfg *pParserCfg,
+std::unique_ptr<PktData> PktParser::ParsePkt(PktParserCfg *pParserCfg,
     uint32_t srcPortIdx,
-    uint8_t *pPacket,
+    const uint8_t *pPacket,
     uint32_t packetLen)
 {
-    PktData *pPktData = new PktData(srcPortIdx, pPacket, packetLen);
-
-    const PktParserCfgNode *pNode = pParserCfg->Start();
-    uint32_t totalBitOffset = 0;
-
-    MACAddress macAddress;
-    IPv4Address ipv4Address;
-    IPv6Address ipv6Address;
-
-    while (pNode != NULL)
+    if (pParserCfg == nullptr || packetLen > ETH_MAX_PKT_LEN_B ||
+        (packetLen > 0 && pPacket == nullptr))
     {
-        uint32_t byteOffset = (totalBitOffset + 7) / 8;
+        return nullptr;
+    }
 
-        if (byteOffset > packetLen)
+    auto pPktData = std::make_unique<PktData>(srcPortIdx, pPacket, packetLen);
+    const PktParserCfgNode *pNode = pParserCfg->Start();
+    uint64_t totalBitOffset = 0;
+    const uint64_t packetBits = static_cast<uint64_t>(packetLen) * 8;
+    uint32_t steps = 0;
+
+    while (pNode != nullptr)
+    {
+        // Protect the capture thread against cyclic/malformed configuration
+        // graphs while allowing repeated array fields in valid definitions.
+        if (++steps > 100000)
         {
-            std::cerr << "ParsePkt bit offset " << totalBitOffset
-                      << " exceeded packet length " << packetLen << std::endl;
-            return NULL;
+            std::cerr << "ERROR: parser configuration did not terminate"
+                      << std::endl;
+            return nullptr;
         }
 
-        if (const PktParserCfgFormat *pFormat =
+        if (totalBitOffset > packetBits)
+        {
+            std::cerr << "ERROR: parser bit offset exceeded packet length"
+                      << std::endl;
+            return nullptr;
+        }
+
+        if (const auto *pFormat =
                 dynamic_cast<const PktParserCfgFormat *>(pNode))
         {
-            // cout << "Parsing " << pFormat->Name() << " format" << endl;
             pNode = pFormat->Start();
         }
-        else if (const PktParserCfgField *pFieldPtr =
+        else if (const auto *pField =
                      dynamic_cast<const PktParserCfgField *>(pNode))
         {
-            uint32_t lengthBits = 0;
-
-            if (pFieldPtr->LengthString() != "")
+            uint32_t lengthBits = pField->BitCount();
+            if (!pField->LengthString().empty())
             {
-                if (pPktData->count(pFieldPtr->LengthString()) == 0)
+                if (pPktData->count(pField->LengthString()) == 0 ||
+                    pField->LengthNode() == nullptr ||
+                    pField->LengthNode()->NodeType() !=
+                        PktParserCfgNodeTypeField)
                 {
-                    std::cerr
-                        << "ERROR: length field " << pFieldPtr->LengthString()
-                        << " not found for field " << pFieldPtr->FullName()
-                        << std::endl;
-                    return NULL;
+                    std::cerr << "ERROR: invalid length field configuration for "
+                              << pField->FullName() << std::endl;
+                    return nullptr;
                 }
 
-                if (pFieldPtr->LengthNode()->NodeType() !=
-                    PktParserCfgNodeTypeField)
+                const auto *pLengthField = dynamic_cast<const PktParserCfgField *>(
+                    pField->LengthNode());
+                if (pLengthField == nullptr ||
+                    pLengthField->DataType() != DataTypeUnsigned)
                 {
-                    std::cerr << "ERROR: length node "
-                              << pFieldPtr->LengthString()
-                              << " is not a field node for field "
-                              << pFieldPtr->FullName() << std::endl;
-                    return NULL;
+                    std::cerr << "ERROR: length node is not an unsigned field"
+                              << std::endl;
+                    return nullptr;
                 }
 
-                PktParserCfgField *pLengthFieldPtr =
-                    dynamic_cast<PktParserCfgField *>(pFieldPtr->LengthNode());
-
-                if (pLengthFieldPtr->DataType() != DataTypeUnsigned)
+                uint32_t lengthValue = 0;
+                try
                 {
-                    std::cerr << "ERROR: length node field "
-                              << pFieldPtr->LengthString()
-                              << " is not of type unsigned for field "
-                              << pFieldPtr->FullName() << std::endl;
-                    return NULL;
+                    lengthValue =
+                        pPktData->at(pField->LengthString()).ToU32();
+                }
+                catch (const std::exception &)
+                {
+                    std::cerr << "ERROR: invalid length value for field "
+                              << pField->FullName() << std::endl;
+                    return nullptr;
                 }
 
-                PktDataValue val = pPktData->at(pFieldPtr->LengthString());
-                uint32_t valUnsigned = val.ToU32();
-
-                if (pFieldPtr->LengthString() == "ipv4.ihl")
+                if (pField->LengthString() == "ipv4.ihl")
                 {
-
-                    lengthBits = 8 * (valUnsigned - 5);
+                    if (lengthValue < 5)
+                    {
+                        std::cerr << "ERROR: IPv4 IHL is below its minimum"
+                                  << std::endl;
+                        return nullptr;
+                    }
+                    lengthBits = 32 * (lengthValue - 5);
                 }
-                else if (pFieldPtr->LengthString() == "udp.length")
+                else if (pField->LengthString() == "udp.length")
                 {
-                    lengthBits = 8 * (valUnsigned - 8);
+                    if (lengthValue < 8)
+                    {
+                        std::cerr << "ERROR: UDP length is below its header size"
+                                  << std::endl;
+                        return nullptr;
+                    }
+                    lengthBits = 8 * (lengthValue - 8);
                 }
                 else
                 {
-                    lengthBits = 8 * valUnsigned;
+                    if (lengthValue > std::numeric_limits<uint32_t>::max() / 8)
+                    {
+                        return nullptr;
+                    }
+                    lengthBits = 8 * lengthValue;
                 }
             }
-            else
+            else if (lengthBits == 0)
             {
-                lengthBits = pFieldPtr->BitCount();
+                const uint64_t remainingBits = packetBits - totalBitOffset;
+                if (remainingBits > std::numeric_limits<uint32_t>::max())
+                {
+                    return nullptr;
+                }
+                lengthBits = static_cast<uint32_t>(remainingBits);
             }
 
-            PktDataValue pktData(pFieldPtr,
-                pPktData->RawPkt(),
-                totalBitOffset,
+            if (static_cast<uint64_t>(lengthBits) >
+                packetBits - totalBitOffset)
+            {
+                std::cerr << "ERROR: field " << pField->FullName()
+                          << " extends past packet length" << std::endl;
+                return nullptr;
+            }
+
+            PktDataValue value(pField,
+                pPktData->RawPktShared(),
+                static_cast<uint32_t>(totalBitOffset),
                 lengthBits);
-
-            pPktData->insert(pktData);
-
+            pPktData->insert(value);
             totalBitOffset += lengthBits;
-            pNode = pFieldPtr->Next();
+            pNode = pField->Next();
         }
-        else if (const PktParserCfgDecision *pDecisionPtr =
+        else if (const auto *pDecision =
                      dynamic_cast<const PktParserCfgDecision *>(pNode))
         {
-            if (pDecisionPtr->CompareFieldStr() != "")
+            if (pDecision->CompareFieldStr().empty() ||
+                pPktData->count(pDecision->CompareFieldStr()) == 0)
             {
-                if (pPktData->count(pDecisionPtr->CompareFieldStr()) == 0)
-                {
-                    std::cerr << "ERROR: decision compare data "
-                              << pDecisionPtr->CompareFieldStr() << " not found"
-                              << std::endl;
-                    return NULL;
-                }
+                std::cerr << "ERROR: decision compare field is missing"
+                          << std::endl;
+                return nullptr;
+            }
 
-                PktDataValue val =
-                    pPktData->at(pDecisionPtr->CompareFieldStr());
-                if (val == pDecisionPtr->CompareValue())
-                {
-                    pNode = pDecisionPtr->TrueNext();
-                }
-                else
-                {
-                    pNode = pDecisionPtr->FalseNext();
-                }
-            }
-            else
-            {
-                std::cerr << "Invalid compare field" << std::endl;
-                return NULL;
-            }
+            const PktDataValue &value =
+                pPktData->at(pDecision->CompareFieldStr());
+            pNode = (value == pDecision->CompareValue()) ?
+                pDecision->TrueNext() : pDecision->FalseNext();
+        }
+        else
+        {
+            std::cerr << "ERROR: unknown parser node type" << std::endl;
+            return nullptr;
         }
     }
 

@@ -31,23 +31,28 @@ SOFTWARE.
 #include <net/if.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string>
 #include <vector>
 
 class PortList : public std::vector<PortPCAP *>
 {
-    std::mutex m_mutex;
+    mutable std::recursive_mutex m_mutex;
+    std::mutex m_reloadMutex;
     uint32_t m_selectedIdx;
+    std::string m_lastQueryError;
 
   public:
     explicit PortList();
     virtual ~PortList();
 
-    void QueryInterfaces();
+    Status_t QueryInterfaces();
+    std::string LastQueryError() const;
 
     void SetRxCallback(fPCAPRecvCallback rxCallback, void *pRef);
     void SetTxCallback(fPCAPTransmitCallback txCallback, void *pRef);
 
     void CloseAll();
+    void UpdateStats();
 
     uint32_t SelectedIdx();
     void SetSelectedIdx(uint32_t selectedIdx);

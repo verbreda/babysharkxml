@@ -36,16 +36,21 @@ SOFTWARE.
 #include "port_list.h"
 #include "streamlist.h"
 #include <string>
+#include <set>
+#include <atomic>
+#include <mutex>
 #include <vector>
 
 class Data
 {
   private:
-    bool m_isRunning;
-    bool m_isPaused;
+    std::atomic<bool> m_isRunning;
+    std::atomic<bool> m_isPaused;
     bool m_showPortNames;
     bool m_enableMouse;
     std::string m_configFilePath;
+    std::set<std::string> m_loadedTableFiles;
+    std::mutex m_parserMutex;
 
   public:
     Data();
@@ -63,7 +68,7 @@ class Data
     }
 
     // Interface management
-    void LoadInterfaces();
+    Status_t LoadInterfaces();
 
     // Port names display
     void SetPortNames(bool enabled)
@@ -142,6 +147,10 @@ class Data
     Status_t SaveConfig();
 
     void UpdateStats();
+    bool ProcessCapturedPacket(uint32_t srcPort,
+        const uint8_t *packet,
+        uint32_t packetLen,
+        struct timeval timestamp);
 };
 
 #endif

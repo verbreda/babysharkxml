@@ -25,123 +25,73 @@
 #include "pkt_data_value.h"
 #include "pkt_parser_cfg_field.h"
 #include "pkt_parser_cfg_node.h"
+#include <algorithm>
+#include <bit>
 #include <cstring>
 #include <iomanip>
 #include <iostream>
+#include <limits>
+#include <stdexcept>
+#include <utility>
 
 #include "mpls_label.h"
 
-PktDataValue::PktDataValue()
+PktDataValue::PktDataValue() :
+    m_pSchemaNode(nullptr),
+    m_bitOffset(0),
+    m_bitCount(0),
+    m_isValid(false)
 {
-    m_pSchemaNode = NULL;
-    m_pInternalBuffer = NULL;
-    m_pExternalBuffer = NULL;
-    m_bitOffset = 0;
-    m_bitCount = 0;
-    m_isBufferExternal = true;
-    m_isValid = false;
-
 }
 
 PktDataValue::PktDataValue(const PktParserCfgField *pSchemaNode) :
     m_pSchemaNode(pSchemaNode),
-    m_pExternalBuffer(NULL),
     m_bitOffset(0),
-    m_isBufferExternal(true),
+    m_bitCount(pSchemaNode ? pSchemaNode->BitCount() : 0),
     m_isValid(false)
-
 {
-    m_bitCount = pSchemaNode->BitCount();
 }
 
-PktDataValue &PktDataValue::operator=(const PktDataValue & other)
-{
-    if(this != &other)
-    {
-        if(other.m_isBufferExternal == true)
-        {
-            m_pExternalBuffer = other.GetBuffer();
-            m_isBufferExternal = true;
-        }
-        else
-        {
-
-            m_pInternalBuffer = new uint8_t[other.m_bufferSizeBytes];
-            memcpy(m_pInternalBuffer, other.GetBuffer(), other.m_bufferSizeBytes);
-            m_bufferSizeBytes = other.m_bufferSizeBytes;
-            m_isBufferExternal = false;
-        }
-
-        m_pSchemaNode = other.m_pSchemaNode;
-
-        m_bitOffset = other.m_bitOffset;
-        m_bitCount = other.m_bitCount;
-        m_isValid = other.m_isValid;
-    }
-    return *this;
-}
-
-PktDataValue::PktDataValue(const PktDataValue & other)
-{
-    if(this != &other)
-    {
-        *this = other;
-    }
-}
+PktDataValue::PktDataValue(const PktDataValue &other) = default;
 
 PktDataValue::PktDataValue(const PktParserCfgField *pSchemaNode,
-    const uint8_t *pBuffer,
+    std::shared_ptr<const std::vector<uint8_t>> pBuffer,
     uint32_t bitOffset,
     uint32_t bitCount) :
     m_pSchemaNode(pSchemaNode),
-    m_pExternalBuffer(pBuffer),
+    m_sharedBuffer(std::move(pBuffer)),
     m_bitOffset(bitOffset),
     m_bitCount(bitCount),
-    m_isBufferExternal(true),
     m_isValid(true)
 {
-    m_bufferSizeBytes = (m_bitCount + 7) / 8;
 }
 
 PktDataValue::PktDataValue(const PktParserCfgField *pSchemaNode,
     uint32_t valUnsigned) :
     m_pSchemaNode(pSchemaNode),
     m_bitOffset(0),
-    m_isBufferExternal(false),
     m_isValid(true)
 {
     m_bitCount = pSchemaNode->BitCount();
-
-    m_bufferSizeBytes = (m_bitCount + 7) / 8;
-    m_pInternalBuffer = new uint8_t[m_bufferSizeBytes];
-    memset((void *)m_pInternalBuffer, 0, m_bufferSizeBytes);
+    m_internalBuffer.assign((m_bitCount + 7) / 8, 0);
 
     for (uint32_t i = 0; i < m_bitCount; i++)
     {
-        if (valUnsigned & (1 << (m_bitCount - 1 - i)))
+        const uint32_t valueBit = m_bitCount - 1 - i;
+        if (valueBit < 32 && (valUnsigned & (uint32_t{1} << valueBit)))
         {
-            BitSet((uint8_t *)m_pInternalBuffer, i);
+            BitSet(m_internalBuffer.data(), i);
         }
     }
 }
 
 bool PktDataValue::operator==(const PktDataValue &other) const
 {
-    if (Schema() != other.Schema())
+    if (Schema() != other.Schema() || m_bitCount != other.m_bitCount)
     {
         return false;
     }
-
-    if (BitCompare(GetBuffer(),
-            BitOffset(),
-            other.GetBuffer(),
-            other.BitOffset(),
-            Schema()->BitCount()) != 0)
-    {
-        return false;
-    }
-
-    return true;
+    return CompareBits(other) == 0;
 }
 
 bool PktDataValue::operator!=(const PktDataValue &other) const
@@ -151,38 +101,57 @@ bool PktDataValue::operator!=(const PktDataValue &other) const
 
 bool PktDataValue::operator<=(const PktDataValue &other) const
 {
-    return (BitCompare(GetBuffer(),
-                BitOffset(),
-                other.GetBuffer(),
-                other.BitOffset(),
-                Schema()->BitCount()) <= 0);
+    return CompareBits(other) <= 0;
 }
 
 bool PktDataValue::operator>=(const PktDataValue &other) const
 {
-    return (BitCompare(GetBuffer(),
-                BitOffset(),
-                other.GetBuffer(),
-                other.BitOffset(),
-                Schema()->BitCount()) >= 0);
+    return CompareBits(other) >= 0;
 }
 
 bool PktDataValue::operator<(const PktDataValue &other) const
 {
-    return (BitCompare(GetBuffer(),
-                BitOffset(),
-                other.GetBuffer(),
-                other.BitOffset(),
-                Schema()->BitCount()) < 0);
+    return CompareBits(other) < 0;
 }
 
 bool PktDataValue::operator>(const PktDataValue &other) const
 {
-    return (BitCompare(GetBuffer(),
-                BitOffset(),
-                other.GetBuffer(),
-                other.BitOffset(),
-                Schema()->BitCount()) > 0);
+    return CompareBits(other) > 0;
+}
+
+int PktDataValue::CompareBits(const PktDataValue &other) const
+{
+    if (!IsValid() || !other.IsValid())
+    {
+        if (IsValid() == other.IsValid())
+        {
+            return 0;
+        }
+        return IsValid() ? 1 : -1;
+    }
+
+    const uint32_t commonBits = std::min(m_bitCount, other.m_bitCount);
+    if (commonBits > 0)
+    {
+        const int result = BitCompare(GetBuffer(),
+            BitOffset(),
+            other.GetBuffer(),
+            other.BitOffset(),
+            commonBits);
+        if (result != 0)
+        {
+            return result;
+        }
+    }
+    if (m_bitCount < other.m_bitCount)
+    {
+        return -1;
+    }
+    if (m_bitCount > other.m_bitCount)
+    {
+        return 1;
+    }
+    return 0;
 }
 
 // Copy bitCount bits from src[srcBitOffset] to dst[dstBitOffset]; both offsets
@@ -221,8 +190,13 @@ static void BitCopy(const uint8_t *src,
 
 uint32_t PktDataValue::ToU32(void) const
 {
+    if (!IsValid() || m_bitCount > 32)
+    {
+        throw std::out_of_range("PktDataValue cannot be converted to uint32_t");
+    }
+
     uint32_t bitPos = m_bitOffset;
-    uint32_t noBits = Schema()->BitCount();
+    uint32_t noBits = m_bitCount;
     uint32_t result = 0;
 
     while (noBits)
@@ -239,49 +213,72 @@ uint32_t PktDataValue::ToU32(void) const
     return result;
 }
 
-int32_t PktDataValue::ToS32(void) const
+uint64_t PktDataValue::ToU64(void) const
 {
+    if (!IsValid() || m_bitCount > 64)
+    {
+        throw std::out_of_range("PktDataValue cannot be converted to uint64_t");
+    }
+
     uint32_t bitPos = m_bitOffset;
-    uint32_t noBits = Schema()->BitCount();
-    int32_t result = 0;
-    bool isNegative = BitIsSet(GetBuffer(), bitPos++);
+    uint32_t noBits = m_bitCount;
+    uint64_t result = 0;
     while (noBits)
     {
         result <<= 1;
         if (BitIsSet(GetBuffer(), bitPos))
         {
-            result |= 0x1;
+            result |= 1;
         }
-
-        bitPos++;
-        noBits--;
-    }
-
-    if (isNegative)
-    {
-        // Sign extend
-        uint32_t signExtensionMask = 0xFFFFFFFF
-            << (32 - (bitPos - m_bitOffset));
-        result |= signExtensionMask;
+        ++bitPos;
+        --noBits;
     }
     return result;
 }
 
+int32_t PktDataValue::ToS32(void) const
+{
+    if (!IsValid() || m_bitCount == 0 || m_bitCount > 32)
+    {
+        throw std::out_of_range("PktDataValue cannot be converted to int32_t");
+    }
+
+    uint32_t value = ToU32();
+    if (m_bitCount < 32 && (value & (uint32_t{1} << (m_bitCount - 1))))
+    {
+        value |= (~uint32_t{0}) << m_bitCount;
+    }
+    return static_cast<int32_t>(value);
+}
+
 uint32_t PktDataValue::ToByteArray(uint8_t *pBuffer, uint32_t offsetBits) const
 {
-    assert((BitCount() + offsetBits) / 8 <= 2000);
+    if (static_cast<uint64_t>(m_bitCount) + offsetBits >
+        static_cast<uint64_t>(ETH_MAX_PKT_LEN_B) * 8)
+    {
+        throw std::length_error("Packet field exceeds maximum packet size");
+    }
+
+    if (m_bitCount == 0)
+    {
+        return offsetBits;
+    }
 
     const uint8_t *pBuf = GetBuffer();
+    if (!pBuf || !pBuffer)
+    {
+        throw std::invalid_argument("PktDataValue has no buffer");
+    }
 
     if ((offsetBits % 8 == 0) && (m_bitOffset % 8 == 0) &&
-        (Schema()->BitCount() % 8 == 0))
+        (m_bitCount % 8 == 0))
     {
         // Byte aligned copy
         uint32_t byteOffsetSrc = m_bitOffset / 8;
         uint32_t byteOffsetDst = offsetBits / 8;
-        uint32_t byteCount = Schema()->BitCount() / 8;
+        uint32_t byteCount = m_bitCount / 8;
         memcpy(&pBuffer[byteOffsetDst], &pBuf[byteOffsetSrc], byteCount);
-        return offsetBits + Schema()->BitCount();
+        return offsetBits + m_bitCount;
     }
     else
     {
@@ -289,10 +286,130 @@ uint32_t PktDataValue::ToByteArray(uint8_t *pBuffer, uint32_t offsetBits) const
             m_bitOffset,
             pBuffer,
             offsetBits,
-            Schema()->BitCount());
+            m_bitCount);
     }
 
-    return offsetBits + Schema()->BitCount();
+    return offsetBits + m_bitCount;
+}
+
+static std::string FormatIgmpV3Records(const PktDataValue &value)
+{
+    std::stringstream out;
+    const uint8_t *packet = value.GetBuffer();
+    if (packet == nullptr || value.BitOffset() < 8 * 8 ||
+        value.BitOffset() % 8 != 0 || value.BitCount() % 8 != 0)
+    {
+        return "<invalid IGMPv3 report payload>";
+    }
+
+    const uint32_t payloadOffset = value.BitOffset() / 8;
+    const uint32_t payloadLength = value.BitCount() / 8;
+    const uint32_t packetLength = static_cast<uint32_t>(value.BufferLength());
+    if (payloadOffset < 8 || payloadOffset > packetLength ||
+        payloadLength > packetLength - payloadOffset)
+    {
+        return "<invalid IGMPv3 report payload>";
+    }
+    const uint32_t igmpOffset = payloadOffset - 8;
+    if (packet[igmpOffset] != 0x22)
+    {
+        HexDump(packet + payloadOffset, payloadLength, out);
+        return out.str();
+    }
+
+    const uint16_t recordCount = static_cast<uint16_t>(
+        (static_cast<uint16_t>(packet[igmpOffset + 6]) << 8) |
+        packet[igmpOffset + 7]);
+    uint32_t recordsLength = payloadLength;
+
+    // The parser's last field may include Ethernet padding. When an enclosing
+    // IPv4 header is available, constrain record decoding to its declared
+    // total length so padding cannot satisfy a malformed auxiliary-data size.
+    for (uint32_t headerLength = 20; headerLength <= 60; headerLength += 4)
+    {
+        if (igmpOffset < headerLength)
+        {
+            break;
+        }
+        const uint32_t ipOffset = igmpOffset - headerLength;
+        const uint8_t versionAndLength = packet[ipOffset];
+        const uint32_t declaredHeaderLength =
+            static_cast<uint32_t>(versionAndLength & 0x0f) * 4;
+        if ((versionAndLength >> 4) != 4 ||
+            declaredHeaderLength != headerLength ||
+            packet[ipOffset + 9] != 2)
+        {
+            continue;
+        }
+
+        const uint32_t ipTotalLength =
+            (static_cast<uint32_t>(packet[ipOffset + 2]) << 8) |
+            packet[ipOffset + 3];
+        const uint64_t ipEnd = static_cast<uint64_t>(ipOffset) + ipTotalLength;
+        if (ipTotalLength < headerLength + 8 || ipEnd > packetLength ||
+            ipEnd < payloadOffset)
+        {
+            return "<malformed IGMPv3 IPv4 length>";
+        }
+        recordsLength = static_cast<uint32_t>(ipEnd - payloadOffset);
+        break;
+    }
+
+    uint32_t offset = 0;
+    for (uint16_t recordIdx = 0; recordIdx < recordCount; ++recordIdx)
+    {
+        if (offset > recordsLength || recordsLength - offset < 8)
+        {
+            return "<malformed IGMPv3 group record header>";
+        }
+
+        const uint8_t recordType = packet[payloadOffset + offset];
+        const uint8_t auxiliaryWords = packet[payloadOffset + offset + 1];
+        const uint16_t sourceCount = static_cast<uint16_t>(
+            (static_cast<uint16_t>(packet[payloadOffset + offset + 2]) << 8) |
+            packet[payloadOffset + offset + 3]);
+        IPv4Address group;
+        group.FromByteArray(packet + payloadOffset + offset + 4);
+        offset += 8;
+
+        const uint64_t sourceBytes = static_cast<uint64_t>(sourceCount) * 4;
+        if (sourceBytes > recordsLength - offset)
+        {
+            return "<malformed IGMPv3 source list>";
+        }
+
+        out << "Record " << (recordIdx + 1) << ": type="
+            << static_cast<unsigned>(recordType) << " group="
+            << group.ToString() << " sources=" << sourceCount;
+        for (uint16_t sourceIdx = 0; sourceIdx < sourceCount; ++sourceIdx)
+        {
+            IPv4Address source;
+            source.FromByteArray(packet + payloadOffset + offset +
+                static_cast<uint32_t>(sourceIdx) * 4);
+            out << (sourceIdx == 0 ? " [" : ", ") << source.ToString();
+        }
+        if (sourceCount > 0)
+        {
+            out << ']';
+        }
+        offset += static_cast<uint32_t>(sourceBytes);
+
+        // RFC 3376 encodes Aux Data Len as a count of 32-bit words.
+        const uint32_t auxiliaryBytes =
+            static_cast<uint32_t>(auxiliaryWords) * 4;
+        if (auxiliaryBytes > recordsLength - offset)
+        {
+            return "<malformed IGMPv3 auxiliary data>";
+        }
+        out << " auxiliary=" << auxiliaryBytes << " bytes\n";
+        offset += auxiliaryBytes;
+    }
+
+    if (recordCount == 0)
+    {
+        out << "No group records";
+    }
+    return out.str();
 }
 
 MACAddress PktDataValue::ToMacAddress(void) const
@@ -331,90 +448,129 @@ std::string PktDataValue::ToString(void) const
 
 int PktDataValue::FromString(std::string str)
 {
-    if (Schema()->BitCount() == 0)
+    if (!Schema())
     {
-        m_bufferSizeBytes = ETH_MAX_PKT_LEN_B;
-    }
-    else
-    {
-        m_bufferSizeBytes = (Schema()->BitCount() + 7) / 8;
+        return -1;
     }
 
-    m_pInternalBuffer = new uint8_t[m_bufferSizeBytes];
-    memset(m_pInternalBuffer, 0, m_bufferSizeBytes);
-    m_isBufferExternal = false;
+    m_sharedBuffer.reset();
+    m_internalBuffer.clear();
+    m_bitOffset = 0;
+    m_bitCount = Schema()->BitCount();
+    m_isValid = false;
 
+    auto allocateBuffer = [this]()
+    {
+        m_internalBuffer.assign((m_bitCount + 7) / 8, 0);
+    };
+    auto writeBits = [this](uint64_t value)
+    {
+        for (uint32_t i = 0; i < m_bitCount; ++i)
+        {
+            const uint32_t valueBit = m_bitCount - i - 1;
+            if (valueBit < 64 && (value & (uint64_t{1} << valueBit)))
+            {
+                BitSet(m_internalBuffer.data(), m_bitOffset + i);
+            }
+        }
+    };
+
+    try
+    {
     switch (Schema()->DataType())
     {
     case DataTypeInteger:
     {
-        int32_t val = std::stoi(str, nullptr, 0);
-        uint32_t leftAlignedVal = static_cast<uint32_t>(val)
-            << (32 - Schema()->BitCount());
-
-        uint32_t dstBitPos = m_bitOffset;
-        for (uint32_t srcBitPos = 0; srcBitPos < Schema()->BitCount();
-            srcBitPos++)
+        if (m_bitCount == 0 || m_bitCount > 32)
         {
-            if (leftAlignedVal & (1 << (31 - srcBitPos)))
-            {
-                BitSet(m_pInternalBuffer, dstBitPos);
-            }
-            dstBitPos++;
+            return -1;
         }
+
+        std::size_t parsed = 0;
+        const int64_t val = std::stoll(str, &parsed, 0);
+        if (parsed != str.size())
+        {
+            return -1;
+        }
+        const int64_t minVal = -(int64_t{1} << (m_bitCount - 1));
+        const int64_t maxVal = (int64_t{1} << (m_bitCount - 1)) - 1;
+        if (val < minVal || val > maxVal)
+        {
+            return -1;
+        }
+        allocateBuffer();
+        const uint64_t mask = (uint64_t{1} << m_bitCount) - 1;
+        writeBits(static_cast<uint64_t>(val) & mask);
     }
     break;
 
     case DataTypeUnsigned:
     {
-        uint32_t val = std::stoul(str, nullptr, 0);
-
-        uint32_t leftAlignedVal = static_cast<uint32_t>(val)
-            << (32 - Schema()->BitCount());
-
-        uint32_t dstBitPos = m_bitOffset;
-        for (uint32_t srcBitPos = 0; srcBitPos < Schema()->BitCount();
-            srcBitPos++)
+        if (m_bitCount == 0 || m_bitCount > 64 ||
+            (!str.empty() && str.front() == '-'))
         {
-            if (leftAlignedVal & (1 << (31 - srcBitPos)))
-            {
-                BitSet(m_pInternalBuffer, dstBitPos);
-            }
-            dstBitPos++;
+            return -1;
         }
+
+        std::size_t parsed = 0;
+        const uint64_t val = std::stoull(str, &parsed, 0);
+        const uint64_t maxValue = m_bitCount == 64 ?
+            std::numeric_limits<uint64_t>::max() :
+            ((uint64_t{1} << m_bitCount) - 1);
+        if (parsed != str.size() || val > maxValue)
+        {
+            return -1;
+        }
+        allocateBuffer();
+        writeBits(val);
     }
     break;
 
     case DataTypeMacAddr:
     {
+        if (m_bitCount != MAC_ADDR_LEN_BITS)
+        {
+            return -1;
+        }
         MACAddress mac;
         if (mac.FromString(str.c_str()) != STATUS_OK)
         {
             return -1;
         }
-        mac.ToByteArray(m_pInternalBuffer);
+        allocateBuffer();
+        mac.ToByteArray(m_internalBuffer.data());
     }
     break;
 
     case DataTypeIpv4Addr:
     {
+        if (m_bitCount != IPV4_ADDR_LEN_BITS)
+        {
+            return -1;
+        }
         IPv4Address ipv4;
         if (ipv4.FromString(str.c_str()) != STATUS_OK)
         {
             return -1;
         }
-        ipv4.ToByteArray(m_pInternalBuffer);
+        allocateBuffer();
+        ipv4.ToByteArray(m_internalBuffer.data());
     }
     break;
 
     case DataTypeIpv6Addr:
     {
+        if (m_bitCount != IPV6_ADDR_LEN_BITS)
+        {
+            return -1;
+        }
         IPv6Address ipv6;
         if (ipv6.FromString(str.c_str()) != STATUS_OK)
         {
             return -1;
         }
-        ipv6.ToByteArray(m_pInternalBuffer);
+        allocateBuffer();
+        ipv6.ToByteArray(m_internalBuffer.data());
     }
     break;
 
@@ -426,33 +582,37 @@ int PktDataValue::FromString(std::string str)
         }
 
         // Expecting hex string
-        uint32_t strLen = str.length();
-        uint32_t strByteCnt = strLen / 2;
-
-        uint32_t bitCount = Schema()->BitCount();
-
-        if (bitCount == 0)
+        if ((str.size() % 2) != 0)
         {
-            bitCount = strByteCnt * 8;
-        }
-
-        uint32_t byteCnt = (bitCount + 7) / 8;
-        uint32_t byteOffset = m_bitOffset / 8;
-
-        if (strByteCnt > byteCnt)
-        {
-            std::cerr << "PktDataValue::FromString: input string too long "
-                         "for field"
-                      << std::endl;
             return -1;
         }
 
-        for (uint32_t i = 0; i < byteCnt; i++)
+        const uint32_t inputBytes = static_cast<uint32_t>(str.size() / 2);
+        if (inputBytes > ETH_MAX_PKT_LEN_B)
         {
-            std::string byteStr = str.substr(i * 2, 2);
-            uint8_t byteVal =
-                static_cast<uint8_t>(std::stoul(byteStr, nullptr, 16));
-            m_pInternalBuffer[byteOffset + i] = byteVal;
+            return -1;
+        }
+        if (m_bitCount == 0)
+        {
+            m_bitCount = inputBytes * 8;
+        }
+        if (inputBytes > (m_bitCount + 7) / 8)
+        {
+            return -1;
+        }
+
+        allocateBuffer();
+        for (uint32_t i = 0; i < inputBytes; ++i)
+        {
+            std::size_t parsed = 0;
+            const unsigned long value = std::stoul(str.substr(i * 2, 2),
+                &parsed,
+                16);
+            if (parsed != 2 || value > 0xff)
+            {
+                return -1;
+            }
+            m_internalBuffer[i] = static_cast<uint8_t>(value);
         }
     }
     break;
@@ -460,6 +620,12 @@ int PktDataValue::FromString(std::string str)
     default:
         return -1;
     };
+    }
+    catch (const std::exception &)
+    {
+        m_internalBuffer.clear();
+        return -1;
+    }
 
     m_isValid = true;
     return 0;
@@ -467,6 +633,11 @@ int PktDataValue::FromString(std::string str)
 
 std::ostream &operator<<(std::ostream &os, const PktDataValue &val)
 {
+    if (!val.IsValid() || !val.Schema())
+    {
+        return os << "<invalid>";
+    }
+
     /*
         DataFormatUnknown,
     DataFormatHidden,
@@ -481,6 +652,54 @@ std::ostream &operator<<(std::ostream &os, const PktDataValue &val)
     if (val.Schema()->DataFormat() == DataFormatHidden)
     {
         return os;
+    }
+
+    if (val.Schema()->DataFormat() == DataFormatPtpCorrection)
+    {
+        if (val.Schema()->DataType() != DataTypeUnsigned ||
+            val.BitCount() != 64)
+        {
+            return os << "<invalid PTP correction field>";
+        }
+
+        // PTP correctionField is a signed 48.16 fixed-point number in
+        // nanoseconds. Convert its exact binary fraction to decimal without
+        // losing the sign or precision of negative values.
+        const int64_t fixedPoint = std::bit_cast<int64_t>(val.ToU64());
+        const bool negative = fixedPoint < 0;
+        const int64_t whole = fixedPoint / 65536;
+        const int64_t remainder = fixedPoint % 65536;
+        uint32_t fraction = static_cast<uint32_t>(
+            remainder < 0 ? -remainder : remainder);
+
+        char fractionalDigits[17] = {};
+        for (size_t i = 0; i < 16 && fraction != 0; ++i)
+        {
+            fraction *= 10;
+            fractionalDigits[i] = static_cast<char>('0' + fraction / 65536);
+            fraction %= 65536;
+        }
+        size_t fractionalLength = std::strlen(fractionalDigits);
+        while (fractionalLength > 0 &&
+            fractionalDigits[fractionalLength - 1] == '0')
+        {
+            fractionalDigits[--fractionalLength] = '\0';
+        }
+
+        if (negative)
+        {
+            os << '-';
+        }
+        os << (whole < 0 ? -whole : whole);
+        if (fractionalLength > 0)
+        {
+            os << '.' << fractionalDigits;
+        }
+        return os << " ns";
+    }
+    if (val.Schema()->DataFormat() == DataFormatIgmpV3Records)
+    {
+        return os << FormatIgmpV3Records(val);
     }
 
     switch (val.Schema()->DataType())
@@ -501,7 +720,7 @@ std::ostream &operator<<(std::ostream &os, const PktDataValue &val)
     case DataTypeUnsigned:
         if (val.Schema()->DataFormat() == DataFormatDec)
         {
-            os << std::dec << val.ToU32();
+            os << std::dec << val.ToU64();
         }
         else if (val.Schema()->DataFormat() == DataFormatMplsLabel)
         {
@@ -510,9 +729,9 @@ std::ostream &operator<<(std::ostream &os, const PktDataValue &val)
         }
         else
         {
-            uint32_t byteWidth = (val.Schema()->BitCount() + 7) / 8;
+            uint32_t byteWidth = (val.BitCount() + 7) / 8;
             os << "0x" << std::setfill('0') << std::setw(byteWidth * 2)
-               << std::hex << val.ToU32();
+               << std::hex << val.ToU64();
         }
         break;
     case DataTypeMacAddr:
@@ -532,9 +751,12 @@ std::ostream &operator<<(std::ostream &os, const PktDataValue &val)
     break;
     case DataTypeByteArray:
     {
-        uint8_t byteOffset = ((val.m_bitOffset + 7) / 8);
-        uint8_t byteCnt = ((val.Schema()->BitCount() + 7) / 8);
-        HexDump(&val.GetBuffer()[byteOffset], byteCnt, os);
+        std::vector<uint8_t> bytes((val.m_bitCount + 7) / 8, 0);
+        if (!bytes.empty())
+        {
+            val.ToByteArray(bytes.data(), 0);
+        }
+        HexDump(bytes.data(), static_cast<uint32_t>(bytes.size()), os);
     }
     break;
 
@@ -575,7 +797,7 @@ constexpr std::string_view DataTypeToString(DataType_t dataType)
 
 DataType_t DataTypeFromString(const std::string &str)
 {
-    if (str == "integer")
+    if (str == "integer" || str == "signed")
     {
         return DataTypeInteger;
     }
@@ -630,6 +852,12 @@ constexpr std::string_view DataFormatToString(DataFormat_t dataFormat)
     case DataFormatMplsLabel:
         return "mpls-label";
         break;
+    case DataFormatPtpCorrection:
+        return "ptp-correction";
+        break;
+    case DataFormatIgmpV3Records:
+        return "igmpv3-records";
+        break;
     default:
         return "unknown";
     }
@@ -653,6 +881,10 @@ DataFormat_t DataFormatFromString(const std::string &str)
     {
         return DataFormatIpv4Addr;
     }
+    else if (str == "ipv6-address")
+    {
+        return DataFormatIpv6Addr;
+    }
     else if (str == "hex")
     {
         return DataFormatHex;
@@ -660,6 +892,14 @@ DataFormat_t DataFormatFromString(const std::string &str)
     else if (str == "mpls-label")
     {
         return DataFormatMplsLabel;
+    }
+    else if (str == "ptp-correction")
+    {
+        return DataFormatPtpCorrection;
+    }
+    else if (str == "igmpv3-records")
+    {
+        return DataFormatIgmpV3Records;
     }
     else
     {
@@ -682,6 +922,9 @@ DataFormat_t DataTypeDefaultFormat(DataType_t dataType)
         break;
     case DataTypeIpv4Addr:
         return DataFormatIpv4Addr;
+        break;
+    case DataTypeIpv6Addr:
+        return DataFormatIpv6Addr;
         break;
     case DataTypeByteArray:
         return DataFormatHex;
