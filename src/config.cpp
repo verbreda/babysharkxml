@@ -25,9 +25,32 @@ SOFTWARE.
 #include "config.h"
 #include "theme.h"
 #include "tinyxml2.h"
+#include <iostream>
 #include <string>
+#include <vector>
 
 using namespace tinyxml2;
+
+namespace {
+
+std::string AttributeToString(const XMLElement *pElement, const char *pName)
+{
+    const char *pValue = pElement->Attribute(pName);
+    return (pValue != NULL) ? std::string(pValue) : std::string();
+}
+
+void ApplyFieldColor(const XMLElement *pField,
+    const char *pAttribute,
+    Color_t &target)
+{
+    const char *pColor = pField->Attribute(pAttribute);
+    if (pColor != NULL)
+    {
+        target = StringToColor(std::string(pColor));
+    }
+}
+
+} // namespace
 
 ConfigData::ConfigData()
 {
@@ -37,135 +60,134 @@ ConfigData::ConfigData()
 Status_t ConfigData::LoadTablesFromXmlFile(const std::string &filePath)
 {
     XMLDocument doc;
-    if (doc.LoadFile(filePath.c_str()) == 0)
+    if (doc.LoadFile(filePath.c_str()) != XML_SUCCESS)
     {
-        XMLElement *pTables = doc.FirstChildElement("tables");
+        return STATUS_ERROR;
+    }
 
-        if (pTables != NULL)
-        {
-            for (XMLElement *pTable = pTables->FirstChildElement("table");
-                pTable != NULL;
-                pTable = pTable->NextSiblingElement("table"))
-            {
-                std::string tableName = std::string(pTable->Attribute("name"));
-
-                TableConfig *pTableCfg = new TableConfig(tableName);
-                Tables.push_back(pTableCfg);
-
-                for (XMLElement *pColumn = pTable->FirstChildElement("column");
-                    pColumn != NULL;
-                    pColumn = pColumn->NextSiblingElement("column"))
-                {
-                    uint32_t fieldWidth = pColumn->UnsignedAttribute("width");
-
-                    XMLElement *pField1 = pColumn->FirstChildElement("field");
-
-                    const char *label1 = pField1->Attribute("label");
-                    const char *label1Align = pField1->Attribute("label-align");
-                    const char *data1 = pField1->Attribute("data");
-                    const char *data1Align = pField1->Attribute("data-align");
-
-                    TableFieldDef *pNewTableField = NULL;
-
-                    const XMLElement *pField2 = pField1->NextSiblingElement("field");
-                    if (!pField2)
-                    {
-                        pNewTableField = pTableCfg->AddField(fieldWidth,
-                            label1,
-                            StrToAlign(std::string(label1Align)),
-                            data1,
-                            StrToAlign(std::string(data1Align)));
-                    }
-                    else
-                    {
-                        const char *label2 = pField2->Attribute("label");
-                        const char *label2Align =
-                            pField2->Attribute("label-align");
-                        const char *data2 = pField2->Attribute("data");
-                        const char *data2Align =
-                            pField2->Attribute("data-align");
-
-                        pNewTableField = pTableCfg->AddField(fieldWidth,
-                            label1,
-                            StrToAlign(std::string(label1Align)),
-                            data1,
-                            StrToAlign(std::string(data1Align)),
-                            label2,
-                            StrToAlign(std::string(label2Align)),
-                            data2,
-                            StrToAlign(std::string(data2Align)));
-                    }
-
-                    if (pNewTableField != NULL)
-                    {
-                        const char *label1ColorFg =
-                            pField1->Attribute("label-color-fg");
-                        const char *label1ColorBg =
-                            pField1->Attribute("label-color-bg");
-                        const char *data1ColorFg =
-                            pField1->Attribute("data-color-fg");
-                        const char *data1ColorBg =
-                            pField1->Attribute("data-color-bg");
-                        const char *label2ColorFg =
-                            pField2->Attribute("label-color-fg");
-                        const char *label2ColorBg =
-                            pField2->Attribute("label-color-bg");
-                        const char *data2ColorFg =
-                            pField2->Attribute("data-color-fg");
-                        const char *data2ColorBg =
-                            pField2->Attribute("data-color-bg");
-
-                        if (label1ColorFg != NULL)
-                        {
-                            pNewTableField->header1.fgColor =
-                                StringToColor(std::string(label1ColorFg));
-                        }
-                        if (label1ColorBg != NULL)
-                        {
-                            pNewTableField->header1.bgColor =
-                                StringToColor(std::string(label1ColorBg));
-                        }
-                        if (data1ColorFg != NULL)
-                        {
-                            pNewTableField->recordRow1.fgColor =
-                                StringToColor(std::string(data1ColorFg));
-                        }
-                        if (data1ColorBg != NULL)
-                        {
-                            pNewTableField->recordRow1.bgColor =
-                                StringToColor(std::string(data1ColorBg));
-                        }
-                        if (label2ColorFg != NULL)
-                        {
-                            pNewTableField->header2.fgColor =
-                                StringToColor(std::string(label2ColorFg));
-                        }
-                        if (label2ColorBg != NULL)
-                        {
-                            pNewTableField->header2.bgColor =
-                                StringToColor(std::string(label2ColorBg));
-                        }
-                        if (data2ColorFg != NULL)
-                        {
-                            pNewTableField->recordRow2.fgColor =
-                                StringToColor(std::string(data2ColorFg));
-                        }
-                        if (data2ColorBg != NULL)
-                        {
-                            pNewTableField->recordRow2.bgColor =
-                                StringToColor(std::string(data2ColorBg));
-                        }
-                    }
-                    else
-                    {
-                        return STATUS_ERROR;
-                    }
-                }
-            }
-        }
+    XMLElement *pTables = doc.FirstChildElement("tables");
+    if (pTables == NULL)
+    {
         return STATUS_OK;
     }
-    return STATUS_ERROR;
+
+    std::vector<TableConfig *> loadedTables;
+    auto cleanup = [&loadedTables]()
+    {
+        for (TableConfig *pTableCfg: loadedTables)
+        {
+            delete pTableCfg;
+        }
+        loadedTables.clear();
+    };
+
+    for (XMLElement *pTable = pTables->FirstChildElement("table");
+        pTable != NULL;
+        pTable = pTable->NextSiblingElement("table"))
+    {
+        const char *pTableName = pTable->Attribute("name");
+        if (pTableName == NULL)
+        {
+            std::cerr << "ERROR: table missing name attribute in " << filePath
+                      << std::endl;
+            cleanup();
+            return STATUS_ERROR;
+        }
+
+        TableConfig *pTableCfg = new TableConfig(pTableName);
+        loadedTables.push_back(pTableCfg);
+
+        for (XMLElement *pColumn = pTable->FirstChildElement("column");
+            pColumn != NULL;
+            pColumn = pColumn->NextSiblingElement("column"))
+        {
+            uint32_t fieldWidth = 0;
+            if (pColumn->QueryUnsignedAttribute("width", &fieldWidth) !=
+                    XML_SUCCESS ||
+                fieldWidth == 0)
+            {
+                std::cerr << "ERROR: table " << pTableName
+                          << " has a column with an invalid width" << std::endl;
+                cleanup();
+                return STATUS_ERROR;
+            }
+
+            XMLElement *pField1 = pColumn->FirstChildElement("field");
+            if (pField1 == NULL)
+            {
+                std::cerr << "ERROR: table " << pTableName
+                          << " has a column without a field" << std::endl;
+                cleanup();
+                return STATUS_ERROR;
+            }
+
+            const std::string label1 = AttributeToString(pField1, "label");
+            const std::string data1 = AttributeToString(pField1, "data");
+            const Align label1Align =
+                StrToAlign(AttributeToString(pField1, "label-align"));
+            const Align data1Align =
+                StrToAlign(AttributeToString(pField1, "data-align"));
+
+            TableFieldDef *pNewTableField = NULL;
+            const XMLElement *pField2 = pField1->NextSiblingElement("field");
+            if (pField2 == NULL)
+            {
+                pNewTableField = pTableCfg->AddField(fieldWidth,
+                    label1,
+                    label1Align,
+                    data1,
+                    data1Align);
+            }
+            else
+            {
+                const std::string label2 =
+                    AttributeToString(pField2, "label");
+                const std::string data2 = AttributeToString(pField2, "data");
+                pNewTableField = pTableCfg->AddField(fieldWidth,
+                    label1,
+                    label1Align,
+                    data1,
+                    data1Align,
+                    label2,
+                    StrToAlign(AttributeToString(pField2, "label-align")),
+                    data2,
+                    StrToAlign(AttributeToString(pField2, "data-align")));
+            }
+
+            if (pNewTableField == NULL)
+            {
+                std::cerr << "ERROR: unable to add field to table "
+                          << pTableName << std::endl;
+                cleanup();
+                return STATUS_ERROR;
+            }
+
+            ApplyFieldColor(pField1, "label-color-fg",
+                pNewTableField->header1.fgColor);
+            ApplyFieldColor(pField1, "label-color-bg",
+                pNewTableField->header1.bgColor);
+            ApplyFieldColor(pField1, "data-color-fg",
+                pNewTableField->recordRow1.fgColor);
+            ApplyFieldColor(pField1, "data-color-bg",
+                pNewTableField->recordRow1.bgColor);
+
+            if (pField2 != NULL)
+            {
+                ApplyFieldColor(pField2, "label-color-fg",
+                    pNewTableField->header2.fgColor);
+                ApplyFieldColor(pField2, "label-color-bg",
+                    pNewTableField->header2.bgColor);
+                ApplyFieldColor(pField2, "data-color-fg",
+                    pNewTableField->recordRow2.fgColor);
+                ApplyFieldColor(pField2, "data-color-bg",
+                    pNewTableField->recordRow2.bgColor);
+            }
+        }
+    }
+
+    Tables.insert(Tables.end(), loadedTables.begin(), loadedTables.end());
+    loadedTables.clear();
+    return STATUS_OK;
 }
 
 Status_t ConfigData::LoadFromXmlFile(const std::string &filePath)
@@ -237,8 +259,16 @@ Status_t ConfigData::LoadFromXmlFile(const std::string &filePath)
                 pTheme != NULL;
                 pTheme = pTheme->NextSiblingElement())
             {
+                const char *pThemeName = pTheme->Attribute("name");
+                if (pThemeName == NULL)
+                {
+                    std::cerr << "ERROR: theme missing name attribute in "
+                              << filePath << std::endl;
+                    return STATUS_ERROR;
+                }
+
                 Theme theme;
-                theme.name = std::string(pTheme->Attribute("name"));
+                theme.name = std::string(pThemeName);
 
                 for (uint32_t i = 0; i < THEME_COLOR_COUNT; i++)
                 {
@@ -254,8 +284,13 @@ Status_t ConfigData::LoadFromXmlFile(const std::string &filePath)
         const XMLElement *pAppearance = doc.FirstChildElement("appearance");
         if (pAppearance != NULL)
         {
-            m_selectedThemeIndex = m_themes.NameToIndex(
-                std::string(pAppearance->Attribute("selectedTheme")));
+            const char *pSelectedTheme =
+                pAppearance->Attribute("selectedTheme");
+            if (pSelectedTheme != NULL)
+            {
+                m_selectedThemeIndex =
+                    m_themes.NameToIndex(std::string(pSelectedTheme));
+            }
         }
 
         return STATUS_OK;

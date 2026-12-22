@@ -186,7 +186,8 @@ PktParserCfgField *PktParserCfg::ParseField(PktParserCfgFormat *pFormat,
                   << "ERROR: node missing type attribute" << std::endl;
         return NULL;
     }
-    if (DataTypeFromString(nodeType) == DataTypeUnknown)
+    const DataType_t dataType = DataTypeFromString(nodeType);
+    if (dataType == DataTypeUnknown)
     {
         std::cerr << "ERROR: unsupported field type " << nodeType
                   << " for field " << nodeName << std::endl;
@@ -265,6 +266,66 @@ PktParserCfgField *PktParserCfg::ParseField(PktParserCfgFormat *pFormat,
         std::cerr << "ERROR: field " << nodeName
                   << " exceeds maximum packet size" << std::endl;
         return nullptr;
+    }
+
+    const bool hasExplicitLength =
+        (lengthField != NULL) || hasLengthBytes || hasLengthBits;
+    if (dataType != DataTypeByteArray)
+    {
+        if (lengthField != NULL)
+        {
+            std::cerr << "ERROR: field " << nodeName << " of type " << nodeType
+                      << " cannot use lengthField; only bytearray fields may "
+                         "have dynamic lengths"
+                      << std::endl;
+            return nullptr;
+        }
+        if (!hasExplicitLength)
+        {
+            std::cerr << "ERROR: field " << nodeName << " of type " << nodeType
+                      << " requires lengthBytes or lengthBits" << std::endl;
+            return nullptr;
+        }
+
+        uint32_t requiredBits = 0;
+        switch (dataType)
+        {
+        case DataTypeMacAddr:
+            requiredBits = MAC_ADDRESS_SIZE * 8;
+            break;
+        case DataTypeIpv4Addr:
+            requiredBits = IPV4_ADDRESS_SIZE * 8;
+            break;
+        case DataTypeIpv6Addr:
+            requiredBits = IPV6_ADDRESS_SIZE * 8;
+            break;
+        case DataTypeInteger:
+            if ((lengthBits == 0) || (lengthBits > 32))
+            {
+                std::cerr << "ERROR: signed field " << nodeName
+                          << " must be 1-32 bits wide" << std::endl;
+                return nullptr;
+            }
+            break;
+        case DataTypeUnsigned:
+            if ((lengthBits == 0) || (lengthBits > 64))
+            {
+                std::cerr << "ERROR: unsigned field " << nodeName
+                          << " must be 1-64 bits wide" << std::endl;
+                return nullptr;
+            }
+            break;
+        default:
+            break;
+        }
+
+        if ((requiredBits != 0) && (lengthBits != requiredBits))
+        {
+            std::cerr << "ERROR: field " << nodeName << " of type " << nodeType
+                      << " must be " << requiredBits << " bits wide, got "
+                      << lengthBits << std::endl;
+            return nullptr;
+        }
     }
 
     hashed = pNode->Attribute("hash");

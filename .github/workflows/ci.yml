@@ -59,16 +59,11 @@ jobs:
         if: matrix.build_type == 'Release'
         run: cpack --config ${{ matrix.build_dir }}/CPackConfig.cmake -G DEB
 
-      - name: Verify Debian metadata
+      - name: Verify Debian package
         if: matrix.build_type == 'Release'
         run: |
           deb=$(ls ${{ matrix.build_dir }}/*.deb)
-          dpkg-deb --ctrl-tarfile "$deb" | tar -tf - | grep -q '^\./postinst$'
-          dpkg-deb -I "$deb" | grep -q 'libcap2-bin'
-          if dpkg-deb -I "$deb" | grep -q 'libc6-dev'; then
-            echo "Debian package should not depend on -dev packages" >&2
-            exit 1
-          fi
+          bash scripts/verify_deb.sh "$deb"
 
       - name: Upload Debian package
         if: matrix.build_type == 'Release'
@@ -77,6 +72,24 @@ jobs:
           name: babysharkxml-deb
           path: ${{ matrix.build_dir }}/*.deb
           if-no-files-found: error
+
+  cppcheck:
+    name: Static analysis (cppcheck)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cppcheck libpcap-dev libncurses-dev
+
+      - name: Run cppcheck
+        run: bash scripts/run_cppcheck.sh
 
   sanitize:
     name: ASan/UBSan tests

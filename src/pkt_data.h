@@ -66,7 +66,7 @@ class PktData : public PktDataMap
     std::shared_ptr<const std::vector<uint8_t>> RawPktShared(void) const;
     uint32_t RawPktLengthB(void) const;
 
-    void clear(void);
+    void Clear(void);
 
     void insert(PktDataValue pktDataVal);
 

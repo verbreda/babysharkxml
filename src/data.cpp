@@ -27,7 +27,6 @@ SOFTWARE.
 #include "common.h"
 #include "config.h"
 #include "loglist.h"
-#include "pkt_builder.h"
 #include "pkt_parser.h"
 #include "streamlist.h"
 #include <algorithm>
@@ -76,19 +75,17 @@ Data::Data(const std::string &configFilePath) :
 
     const char *homeDir = std::getenv("HOME");
 
-    std::string sysDir = "/usr/local/share/babyshark";
     std::error_code fsError;
-    std::filesystem::create_directories(sysDir, fsError);
-    if (!fsError && std::filesystem::is_directory(sysDir))
+    const std::string sysDir = "/usr/share/babysharkxml/configs";
+    if (std::filesystem::is_directory(sysDir, fsError) && !fsError)
     {
         ConfigDirs.push_back(sysDir);
     }
 
-    std::string usrDir =
-        std::filesystem::current_path().string() + "/babyshark_cfgs";
     fsError.clear();
-    std::filesystem::create_directories(usrDir, fsError);
-    if (!fsError && std::filesystem::is_directory(usrDir))
+    const std::string usrDir =
+        std::filesystem::current_path().string() + "/babyshark_cfgs";
+    if (std::filesystem::is_directory(usrDir, fsError) && !fsError)
     {
         ConfigDirs.push_back(usrDir);
     }
@@ -328,7 +325,7 @@ int32_t Data::InterfaceIndex(
 Status_t Data::OpenInterface(size_t idx)
 {
     const pcap_iface_mgr::InterfaceInfo info = InterfaceAt(idx);
-    pcap_iface_mgr::InterfaceSession *session = SessionAt(idx);
+    const pcap_iface_mgr::InterfaceSession *session = SessionAt(idx);
     if ((session == nullptr) || info.name.empty())
     {
         return STATUS_ERROR;
@@ -514,8 +511,8 @@ Status_t Data::LoadConfig(void)
     }
     std::sort(configFiles.begin(), configFiles.end());
 
-    // Build a complete replacement first. On failure, leave the live parser and
-    // transmit definitions untouched rather than accumulating partial reloads.
+    // Build a complete replacement first. On failure, leave the live parser
+    // definitions untouched rather than accumulating partial reloads.
     PktParserCfg parserCandidate;
     for (const std::string &filePath: configFiles)
     {
@@ -527,15 +524,6 @@ Status_t Data::LoadConfig(void)
     if (parserCandidate.ProcessConfig() != 0)
     {
         return STATUS_ERROR;
-    }
-
-    PktTransmitCfg transmitCandidate;
-    for (const std::string &filePath: configFiles)
-    {
-        if (transmitCandidate.LoadFile(&parserCandidate, filePath) != 0)
-        {
-            return STATUS_ERROR;
-        }
     }
 
     for (const std::string &filePath: configFiles)
@@ -550,24 +538,6 @@ Status_t Data::LoadConfig(void)
         }
     }
 
-    if (PktTransmitData *pPktData = transmitCandidate["tx_mpls"])
-    {
-        PktBuilder pktBuilder;
-        try
-        {
-            pktBuilder.BuildPacket(&parserCandidate, pPktData);
-        }
-        catch (const std::exception &error)
-        {
-            std::cerr << "ERROR: invalid transmit packet configuration: "
-                      << error.what() << std::endl;
-            return STATUS_ERROR;
-        }
-        std::cout << *pPktData;
-        std::cout << pktBuilder;
-        parserCandidate.Start();
-    }
-
     // Parsed values in streams/logs refer to parser schema nodes. Drop them
     // before replacing those nodes; packet bytes retained by log copies are
     // shared-owned and are released safely here.
@@ -576,7 +546,6 @@ Status_t Data::LoadConfig(void)
         Streams.Clear();
         Log.Clear();
         ParserCfg.Swap(parserCandidate);
-        TransmitCfg.Swap(transmitCandidate);
     }
     ConfigFiles = configFiles;
 

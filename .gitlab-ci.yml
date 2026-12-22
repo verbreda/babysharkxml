@@ -2,6 +2,7 @@
 
 stages:          # List of stages for jobs, and their order of execution
   - build
+  - test
   - deploy
 
 variables:
@@ -12,24 +13,24 @@ build-job:       # This job runs in the build stage, which runs first.
   script:
     - echo "Building babysharkxml with release config..."
     - mkdir -p build
-    - cd build
-    - cmake -DCMAKE_BUILD_TYPE=Release ../
-    - make babysharkxml
-    - make package
+    - cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DBABYSHARK_WERROR=ON
+    - cmake --build build --parallel
+    - ctest --test-dir build --output-on-failure
+    - cpack --config build/CPackConfig.cmake -G DEB
     - echo "Compile complete."
   artifacts:
     paths:
       - build/babysharkxml
       - build/*.deb
 
+static_analysis:
+  stage: test
+  script:
+    - echo "Running cppcheck static analysis..."
+    - bash scripts/run_cppcheck.sh
+
 deploy-job:      # This job runs in the deploy stage.
-  stage: deploy  # It only runs when *both* jobs in the test stage complete successfully.
+  stage: deploy  # It only runs when both jobs in the test stage complete successfully.
   environment: production
   script:
     - echo "Deploying application not implemented."
-
-#static_analysis:
-#  stage: test
-#  script:
-#    - echo "Running cppcheck static analysis..."
-#    - ./scripts/run_cppcheck.sh

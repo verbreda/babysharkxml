@@ -51,10 +51,10 @@ class Chart
     uint32_t xTitleRow;
     uint32_t xLabelRow;
     uint32_t xAxisRow;
-    uint32_t xIntervalCnt;
-    uint32_t xMinVal;
-    uint32_t xMaxVal;
-    uint32_t xIntervalVal;
+    uint32_t xIntervalCnt = 0;
+    uint32_t xMinVal = 0;
+    uint32_t xMaxVal = 0;
+    uint32_t xIntervalVal = 0;
 
     std::string yTitle;
     uint32_t yTitleCol;
@@ -69,11 +69,11 @@ class Chart
 
     double yScaleRowToVal;
 
-    int bgColor;
-    int titleColor;
-    int axisTitleColor;
-    int axisColor;
-    int dataColor;
+    int bgColor = 0;
+    int titleColor = 0;
+    int axisTitleColor = 0;
+    int axisColor = 0;
+    int dataColor = 0;
 
     void DrawMark(WINDOW *pWin,
         uint32_t rprev,

@@ -1,8 +1,15 @@
-To build both release and debug executables as well as the release installer
-(.deb package), run the build_all.sh script. The .deb package is located in the
-build/release folder.
+Build both the release and debug executables as well as the Debian package
+with ./build_all.sh. The .deb package is written to build/release/.
 
 The pcap_iface_mgr dependency is included as a git submodule. If it is not
 already checked out, run `git submodule update --init --recursive` first.
 
-To install on debian, run sudo dpkg -i <path to .deb package>
+The Debian package installs the executable at /usr/sbin/babysharkxml and the
+parser/view XML configuration files at /usr/share/babysharkxml/configs.
+Install it with:
+
+    sudo dpkg -i build/release/babysharkxml_*.deb
+
+The postinst script grants cap_net_raw,cap_net_admin=eip to the installed
+binary when setcap (from libcap2-bin) is available. A local `cmake --install`
+does not modify capabilities.

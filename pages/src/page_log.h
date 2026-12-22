@@ -42,6 +42,8 @@ class PageLog : public PageBase, TableDef
 
     PacketView m_pktView;
 
+    void UpdateLayout(uint32_t rows, uint32_t cols);
+
   public:
     PageLog(WINDOW *pWin, uint32_t rows, uint32_t cols, Data &data);
 

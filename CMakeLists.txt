@@ -1,5 +1,14 @@
 cmake_minimum_required(VERSION 3.13)
-project(babysharkxml VERSION 1.0 LANGUAGES CXX)
+
+set(BABYSHARK_VERSION "1.0" CACHE STRING
+    "Application and package version (numeric, optional leading v)")
+string(REGEX REPLACE "^v" "" BABYSHARK_VERSION "${BABYSHARK_VERSION}")
+if(NOT BABYSHARK_VERSION MATCHES "^[0-9]+(\\.[0-9]+)*$")
+    message(FATAL_ERROR
+        "BABYSHARK_VERSION must be a numeric version such as 1.0.0")
+endif()
+
+project(babysharkxml VERSION ${BABYSHARK_VERSION} LANGUAGES CXX)
 
 include(CTest)
 find_package(Threads REQUIRED)
@@ -55,9 +64,7 @@ add_subdirectory(pages)
 add_library(babysharkcore STATIC ${CORE_SOURCES})
 target_include_directories(babysharkcore
     PUBLIC src pages/src ${PCAP_INCLUDE_DIR} ${CURSES_INCLUDE_DIRS})
-target_compile_options(babysharkcore PRIVATE
-    -Wall -Wextra
-    $<$<CONFIG:Release>:-Werror>)
+target_compile_options(babysharkcore PRIVATE -Wall -Wextra)
 target_link_libraries(babysharkcore
     PUBLIC pcap_iface_mgr ${PCAP_LIBRARY} ${CURSES_LIBRARIES} Threads::Threads)
 
@@ -96,9 +103,19 @@ COMPONENT linapp
 DESTINATION "/usr/sbin"
 CONFIGURATIONS Release Debug)
 
+# Parser and view configuration files used at runtime.
+install(DIRECTORY ${CMAKE_SOURCE_DIR}/babyshark_cfgs/
+    DESTINATION "/usr/share/babysharkxml/configs"
+    FILES_MATCHING PATTERN "*.xml")
+
+install(FILES ${CMAKE_SOURCE_DIR}/LICENSE ${CMAKE_SOURCE_DIR}/README.md
+    DESTINATION "/usr/share/doc/babysharkxml")
+
 # Build debian package
 SET(CPACK_GENERATOR "DEB")
 SET(CPACK_PACKAGE_NAME "babysharkxml")
+SET(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+SET(CPACK_PACKAGE_DIRECTORY "${CMAKE_BINARY_DIR}")
 SET(CPACK_PACKAGE_VENDOR "David Verbree")
 SET(CPACK_PACKAGE_CONTACT "David Verbree <david@verbree.org>")
 SET(CPACK_PACKAGE_DESCRIPTION_SUMMARY

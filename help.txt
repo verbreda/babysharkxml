@@ -1,41 +1,58 @@
-User Guide
+BabySharkXML User Guide
+=======================
+
+BabySharkXML captures and displays packets only; packet transmission is
+intentionally not supported.
 
 General Commands
 
 Keystroke         Description
 ----------------- --------------------------------------
-left arrow        change view/mode to left
-right arrow       change view/mode to right
-up arrow          move selection / scroll up 1 line
-down arrow        move selection / scroll down 1 line
+left arrow        change view/mode to the left
+right arrow       change view/mode to the right
+up arrow          move selection (or scroll the page view)
+down arrow        move selection (or scroll the page view)
 home              move selection / scroll to first entry
 end               move selection / scroll to last entry
-page up           scroll view up one line
-page down         scroll view down one line
-U                 Toggle mouse enable
-C                 clear data
-P                 pause screen updates
-L                 (re)load config file
-S                 save config file
-ctrl-C, q, Q      quit
+page up           move selection up by ten entries (page-scroll on Help)
+page down         move selection down by ten entries (page-scroll on Help)
+?                 open the Help page
+U                 toggle mouse support
+p                 pause or resume capture and statistics updates
+L                 (re)load parser and view XML configs
+S                 save themes/appearance to the config file
+q, Q, ctrl-C      quit
 
 Page-specific commands
 
 Keystroke         Description                            Pages
 ----------------- -------------------------------------- ---------
-C                 Clear data                             ARP, I
-space             Toggle transmit or receive             IF, Gen
-R                 Reload interfaces (after IP change)    IF
+space             Toggle receive/capture on/off          IF
+R                 Reload interfaces (after address change) IF
 F                 Set capture filter                     IF
-N                 Create new packet definition           Pkts
-D                 Delete packet definition               Pkts
-S                 Clear stats                            L2, L3
-N                 Toggle port names/numbers              L3
-B                 Sort list by bandwidth                 L2, L3
-I                 Sort list by destination IP address    L3
-P                 Sort list by port                      L3
-M                 Sort list by destination MAC address   L2
-F                 Mark stream is favorite to stop ageout L2, L3, Raw
+F                 Lock/unlock stream (prevent age-out)   L2, L3, Raw
+C                 Clear all stream/log data              L2, L3, Log
+S                 Clear stream statistics                L2, L3
+B                 Sort streams by bandwidth              L2, L3
+M                 Sort streams by destination MAC        L2, L3
+TAB               Toggle hex/decode (and graph on Raw)   Raw, Log
++ / - / =         Zoom bandwidth graph window in/out     Raw
+Page Up/Page Down Scroll packet view one line           Raw
+Ctrl+Up/Ctrl+Down Scroll packet view one line           Log
+Ctrl+PageUp/PageDown Scroll packet view one page        Log
+Ctrl+Home/End     Scroll packet view to start/end        Raw, Log
+W                 Toggle Wire/Data byte columns          Stat
+Up/Down           Select theme                           Opts
+Up/Down/PgUp/PgDn/Home/End  Scroll help text            Help
 
-The syntax for setting the PCAP filter on the IF page is described here:
-    https://www.tcpdump.org/manpages/pcap-filter.7.html"
+Config directories
+
+Parser/view XML files are loaded from /usr/share/babysharkxml/configs and
+from ./babyshark_cfgs (relative to the current working directory). The file
+passed on the command line, or ~/babyshark.xml by default, stores the
+selected theme and theme colors.
+
+Capture filters
+
+The syntax for setting the pcap filter on the IF page is described here:
+    https://www.tcpdump.org/manpages/pcap-filter.7.html

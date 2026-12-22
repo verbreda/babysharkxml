@@ -299,8 +299,6 @@ void PageView::DrawEntry(uint32_t entryIdx, uint32_t row)
 
 void PageView::DrawData()
 {
-    ConfigData cfg = GetConfig();
-
     if (m_viewColCount < m_pTableCfg->CalcTableWidth())
     {
         mvwprintw(m_pWin, 2, 0, "Terminal too small to show table");

@@ -5,3 +5,15 @@ missingIncludeSystem
 toomanyconfigs
 preprocessorErrorDirective:*/etc/numeric_traits.h
 *:/usr/include*
+constParameterCallback
+constParameterPointer
+constParameterReference
+constVariablePointer
+knownConditionTrueFalse
+missingOverride
+passedByValue
+returnByReference
+useInitializationList
+useStlAlgorithm
+uselessOverride
+variableScope

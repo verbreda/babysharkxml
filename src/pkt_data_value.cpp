@@ -195,6 +195,15 @@ uint32_t PktDataValue::ToU32(void) const
         throw std::out_of_range("PktDataValue cannot be converted to uint32_t");
     }
 
+    const uint8_t *pBuffer = GetBuffer();
+    if ((m_bitCount > 0) &&
+        ((pBuffer == nullptr) ||
+            (static_cast<uint64_t>(m_bitOffset) + m_bitCount >
+                static_cast<uint64_t>(BufferLength()) * 8)))
+    {
+        throw std::out_of_range("PktDataValue buffer is too small");
+    }
+
     uint32_t bitPos = m_bitOffset;
     uint32_t noBits = m_bitCount;
     uint32_t result = 0;
@@ -202,7 +211,7 @@ uint32_t PktDataValue::ToU32(void) const
     while (noBits)
     {
         result <<= 1;
-        if (BitIsSet(GetBuffer(), bitPos))
+        if (BitIsSet(pBuffer, bitPos))
         {
             result |= 0x1;
         }
@@ -220,13 +229,22 @@ uint64_t PktDataValue::ToU64(void) const
         throw std::out_of_range("PktDataValue cannot be converted to uint64_t");
     }
 
+    const uint8_t *pBuffer = GetBuffer();
+    if ((m_bitCount > 0) &&
+        ((pBuffer == nullptr) ||
+            (static_cast<uint64_t>(m_bitOffset) + m_bitCount >
+                static_cast<uint64_t>(BufferLength()) * 8)))
+    {
+        throw std::out_of_range("PktDataValue buffer is too small");
+    }
+
     uint32_t bitPos = m_bitOffset;
     uint32_t noBits = m_bitCount;
     uint64_t result = 0;
     while (noBits)
     {
         result <<= 1;
-        if (BitIsSet(GetBuffer(), bitPos))
+        if (BitIsSet(pBuffer, bitPos))
         {
             result |= 1;
         }
@@ -268,6 +286,11 @@ uint32_t PktDataValue::ToByteArray(uint8_t *pBuffer, uint32_t offsetBits) const
     if (!pBuf || !pBuffer)
     {
         throw std::invalid_argument("PktDataValue has no buffer");
+    }
+    if (static_cast<uint64_t>(m_bitOffset) + m_bitCount >
+        static_cast<uint64_t>(BufferLength()) * 8)
+    {
+        throw std::out_of_range("PktDataValue buffer is too small");
     }
 
     if ((offsetBits % 8 == 0) && (m_bitOffset % 8 == 0) &&
@@ -414,7 +437,12 @@ static std::string FormatIgmpV3Records(const PktDataValue &value)
 
 MACAddress PktDataValue::ToMacAddress(void) const
 {
-    uint8_t tmpBuffer[MAC_ADDRESS_SIZE];
+    if (!IsValid() || m_bitCount != MAC_ADDRESS_SIZE * 8)
+    {
+        throw std::out_of_range(
+            "PktDataValue is not a 48-bit MAC address field");
+    }
+    uint8_t tmpBuffer[MAC_ADDRESS_SIZE] = {};
     ToByteArray(tmpBuffer, 0);
     MACAddress mac;
     mac.FromByteArray(tmpBuffer);
@@ -423,7 +451,12 @@ MACAddress PktDataValue::ToMacAddress(void) const
 
 IPv4Address PktDataValue::ToIPv4Address(void) const
 {
-    uint8_t tmpBuffer[IPV4_ADDRESS_SIZE];
+    if (!IsValid() || m_bitCount != IPV4_ADDRESS_SIZE * 8)
+    {
+        throw std::out_of_range(
+            "PktDataValue is not a 32-bit IPv4 address field");
+    }
+    uint8_t tmpBuffer[IPV4_ADDRESS_SIZE] = {};
     ToByteArray(tmpBuffer, 0);
     IPv4Address ipv4;
     ipv4.FromByteArray(tmpBuffer);
@@ -432,7 +465,12 @@ IPv4Address PktDataValue::ToIPv4Address(void) const
 
 IPv6Address PktDataValue::ToIPv6Address(void) const
 {
-    uint8_t tmpBuffer[IPV6_ADDRESS_SIZE];
+    if (!IsValid() || m_bitCount != IPV6_ADDRESS_SIZE * 8)
+    {
+        throw std::out_of_range(
+            "PktDataValue is not a 128-bit IPv6 address field");
+    }
+    uint8_t tmpBuffer[IPV6_ADDRESS_SIZE] = {};
     ToByteArray(tmpBuffer, 0);
     IPv6Address ipv6;
     ipv6.FromByteArray(tmpBuffer);

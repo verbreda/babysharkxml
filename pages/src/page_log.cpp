@@ -44,9 +44,18 @@ PageLog::PageLog(WINDOW *pWin, uint32_t rows, uint32_t cols, Data &data) :
     m_selectedIdx = GetData().Log.Count();
     m_hexViewRowStartOffset = 0;
     m_pktDataRows = 0;
-    Resize(rows, cols);
+    UpdateLayout(rows, cols);
 
     m_pktView = PacketViewHex;
+}
+
+void PageLog::UpdateLayout(uint32_t rows, uint32_t cols)
+{
+    m_dividerRow = ((rows - 5) / 2 + 3);
+    m_pktViewStartRow = m_dividerRow + 1;
+    m_pktViewRowCount = GetInputRow() - m_pktViewStartRow - 1;
+
+    TableDef::SetSize((rows - 5) / 2, cols);
 }
 
 void PageLog::Resize(uint32_t rows, uint32_t cols)
@@ -55,12 +64,7 @@ void PageLog::Resize(uint32_t rows, uint32_t cols)
     assert((int)cols <= COLS);
 
     PageBase::Resize(rows, cols);
-
-    m_dividerRow = ((rows - 5) / 2 + 3);
-    m_pktViewStartRow = m_dividerRow + 1;
-    m_pktViewRowCount = GetInputRow() - m_pktViewStartRow - 1;
-
-    TableDef::SetSize((rows - 5) / 2, cols);
+    UpdateLayout(rows, cols);
 }
 
 static const std::string g_colHeaders[] =

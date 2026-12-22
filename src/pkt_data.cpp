@@ -66,7 +66,7 @@ void PktData::SetRawPktData(const uint8_t *pRawPkt, uint32_t rawPktLenB)
 
 PktData::~PktData()
 {
-    clear();
+    Clear();
 }
 
 const uint8_t *PktData::RawPkt(void) const
@@ -84,7 +84,7 @@ uint32_t PktData::RawPktLengthB(void) const
     return m_rawPktLenB;
 }
 
-void PktData::clear(void)
+void PktData::Clear(void)
 {
     PktDataMap::clear();
     m_rawPkt.reset();

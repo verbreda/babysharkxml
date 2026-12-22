@@ -23,9 +23,9 @@ SOFTWARE.
 */
 
 #include "ipv6_address.h"
+#include <arpa/inet.h>
 #include <cstdio>
 #include <cstring>
-#include <sstream>
 
 IPv6Address::IPv6Address()
 {
@@ -34,81 +34,12 @@ IPv6Address::IPv6Address()
 
 std::string IPv6Address::ToString(void) const
 {
-    std::stringstream ss;
-
-    uint16_t addr16[8];
-    for (int i = 0; i < IPV6_ADDRESS_SIZE; i += 2)
+    char buffer[IPV6_MAX_STR_LEN] = {};
+    if (inet_ntop(AF_INET6, ipAddr, buffer, sizeof(buffer)) == nullptr)
     {
-        addr16[i / 2] = PACK_U16_ARR(ipAddr, i);
+        return "";
     }
-
-    int longestZeroCnt = 0;
-    int longestZeroStartIdx = -1;
-
-    int currentZeroCnt = 0;
-    int currentZeroStartIdx = -1;
-
-    bool zeroCountInProgress = false;
-
-    for (int i = 0; i < 8; i++)
-    {
-        if (zeroCountInProgress)
-        {
-            if (addr16[i] == 0)
-            {
-                currentZeroCnt++;
-            }
-            else
-            {
-                if ((currentZeroCnt > longestZeroCnt) || (longestZeroCnt == -1))
-                {
-                    longestZeroCnt = currentZeroCnt;
-                    longestZeroStartIdx = currentZeroStartIdx;
-                }
-                zeroCountInProgress = false;
-            }
-        }
-        else
-        {
-            if (addr16[i] == 0)
-            {
-                currentZeroStartIdx = i;
-                currentZeroCnt = 1;
-                zeroCountInProgress = true;
-            }
-        }
-    }
-
-    // If we ended on a zero
-    if (zeroCountInProgress)
-    {
-        if (currentZeroCnt > longestZeroCnt)
-        {
-            longestZeroCnt = currentZeroCnt;
-            longestZeroStartIdx = currentZeroStartIdx;
-        }
-        zeroCountInProgress = false;
-    }
-
-    for (int i = 0; i < 8; i++)
-    {
-        if (i == longestZeroStartIdx)
-        {
-            ss << ":";
-
-            i += (longestZeroCnt - 1);
-        }
-        else
-        {
-            ss << std::hex << addr16[i];
-            if (i < 8 - 1)
-            {
-                ss << ":";
-            }
-        }
-    }
-
-    return ss.str();
+    return std::string(buffer);
 }
 
 void IPv6Address::Zero()
@@ -118,24 +49,11 @@ void IPv6Address::Zero()
 
 Status_t IPv6Address::FromString(const char *const str)
 {
-    if (8 ==
-        sscanf(str,
-            IPV6_FORMAT,
-            &ipAddr[0],
-            &ipAddr[1],
-            &ipAddr[2],
-            &ipAddr[3],
-            &ipAddr[4],
-            &ipAddr[5],
-            &ipAddr[6],
-            &ipAddr[7]))
-    {
-        return STATUS_OK;
-    }
-    else
+    if ((str == nullptr) || (inet_pton(AF_INET6, str, ipAddr) != 1))
     {
         return STATUS_ERROR;
     }
+    return STATUS_OK;
 }
 
 uint32_t IPv6Address::ToUint32(void) const

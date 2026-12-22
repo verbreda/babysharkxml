@@ -56,13 +56,21 @@ TableFieldDef *TableConfig::AddField(uint32_t fieldWidth,
     def.fieldWidth = fieldWidth;
     def.header1.label = label;
     def.header1.align = labelAlign;
+    def.header1.fgColor = ColorDefault;
+    def.header1.bgColor = ColorDefault;
     def.header2.label = "";
     def.header2.align = labelAlign;
+    def.header2.fgColor = ColorDefault;
+    def.header2.bgColor = ColorDefault;
 
     def.recordRow1.dataField = dataField;
     def.recordRow1.align = dataAlign;
+    def.recordRow1.fgColor = ColorDefault;
+    def.recordRow1.bgColor = ColorDefault;
     def.recordRow2.dataField = "";
     def.recordRow2.align = dataAlign;
+    def.recordRow2.fgColor = ColorDefault;
+    def.recordRow2.bgColor = ColorDefault;
 
     push_back(def);
     return &back();

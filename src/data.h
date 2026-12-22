@@ -31,7 +31,6 @@ SOFTWARE.
 #include "loglist.h"
 #include "mac_address.h"
 #include "pkt_parser_cfg.h"
-#include "pkt_transmit_cfg.h"
 #include "pktstats.h"
 #include "streamlist.h"
 
@@ -275,7 +274,6 @@ class Data
 
     // Configuration objects
     PktParserCfg ParserCfg;
-    PktTransmitCfg TransmitCfg;
 
     ConfigData Config;
 

@@ -220,9 +220,10 @@ void Chart::Draw(WINDOW *pWin,
 
     for (uint32_t i = 0; i < seriesCnt; i++)
     {
-        uint32_t r = plotBottomRow - round(pSeries[i] / (double)yScaleRowToVal);
-        int rnext = r;
-        int rprev = r;
+        uint32_t dataRow =
+            plotBottomRow - round(pSeries[i] / (double)yScaleRowToVal);
+        int rnext = dataRow;
+        int rprev = dataRow;
 
         if (i < seriesCnt - 1)
         {
@@ -235,21 +236,21 @@ void Chart::Draw(WINDOW *pWin,
                 plotBottomRow - round(pSeries[i - 1] / (double)yScaleRowToVal);
         }
 
-        if (r >= plotBottomRow - plotRows)
+        if (dataRow >= plotBottomRow - plotRows)
         {
-            DrawMark(pWin, rprev, r, rnext, c);
+            DrawMark(pWin, rprev, dataRow, rnext, c);
         }
 
         if (c > plotLeftCol)
         {
-            for (uint32_t r2 = rprev + 1; (r2 < r); r2++)
+            for (uint32_t r2 = rprev + 1; (r2 < dataRow); r2++)
             {
                 if (r2 >= plotBottomRow - plotRows)
                 {
                     mvwaddch(pWin, r2, c - 1, ACS_VLINE);
                 }
             }
-            for (uint32_t r2 = rprev - 1; (r2 > r); r2--)
+            for (uint32_t r2 = rprev - 1; (r2 > dataRow); r2--)
             {
                 if (r2 >= plotBottomRow - plotRows)
                 {

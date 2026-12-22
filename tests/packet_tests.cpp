@@ -1,3 +1,5 @@
+#include "config.h"
+#include "ipv6_address.h"
 #include "pkt_builder.h"
 #include "pkt_data.h"
 #include "pkt_parser.h"
@@ -44,6 +46,9 @@ int main()
     const std::filesystem::path configPath =
         std::filesystem::temp_directory_path() /
         ("babyshark-packet-test-" + std::to_string(suffix) + ".xml");
+    const std::filesystem::path tableConfigPath =
+        std::filesystem::temp_directory_path() /
+        ("babyshark-table-test-" + std::to_string(suffix) + ".xml");
 
     try
     {
@@ -319,13 +324,113 @@ int main()
                 built[10] == 0xdd,
             "builder changed dynamic byte-array contents");
 
+        // IPv6 text conversion must round-trip canonical and compressed forms.
+        {
+            IPv6Address address;
+            Check(address.FromString("::1") == STATUS_OK &&
+                    address.ToString() == "::1",
+                "IPv6 ::1 did not round-trip: " + address.ToString());
+            Check(address.FromString("::") == STATUS_OK &&
+                    address.ToString() == "::",
+                "IPv6 :: did not round-trip: " + address.ToString());
+            Check(address.FromString("2001:db8::1") == STATUS_OK &&
+                    address.ToString() == "2001:db8::1",
+                "IPv6 compressed form did not round-trip: " +
+                    address.ToString());
+            Check(address.FromString("2001:db8:0:1:0:0:0:1") == STATUS_OK &&
+                    address.ToString() == "2001:db8:0:1::1",
+                "IPv6 zero-run compression is incorrect: " +
+                    address.ToString());
+            Check(address.FromString("2001:db8::1::2") == STATUS_ERROR,
+                "malformed IPv6 address was accepted");
+        }
+
+        // Table config loading should accept single-field columns (with
+        // default colors) and reject malformed tables without crashing.
+        {
+            {
+                std::ofstream tableConfig(tableConfigPath);
+                Check(tableConfig.good(), "cannot create temporary table config");
+                tableConfig << R"XML(
+<tables>
+  <table name="Single">
+    <column width="10">
+      <field label="Dst" data="eth.dst-mac" />
+    </column>
+  </table>
+</tables>
+)XML";
+            }
+            ConfigData tableCfg;
+            Check(tableCfg.LoadTablesFromXmlFile(tableConfigPath.string()) ==
+                        STATUS_OK &&
+                    tableCfg.Tables.size() == 1 &&
+                    tableCfg.Tables[0]->size() == 1 &&
+                    tableCfg.Tables[0]->at(0).header1.fgColor == ColorDefault &&
+                    tableCfg.Tables[0]->at(0).recordRow1.bgColor ==
+                        ColorDefault,
+                "single-field table column did not load with default colors");
+            for (TableConfig *pTable: tableCfg.Tables)
+            {
+                delete pTable;
+            }
+
+            {
+                std::ofstream tableConfig(tableConfigPath);
+                tableConfig << R"XML(
+<tables>
+  <table>
+    <column width="10">
+      <field label="Dst" data="eth.dst-mac" />
+    </column>
+  </table>
+</tables>
+)XML";
+            }
+            ConfigData badTableCfg;
+            Check(badTableCfg.LoadTablesFromXmlFile(tableConfigPath.string()) ==
+                        STATUS_ERROR &&
+                    badTableCfg.Tables.empty(),
+                "table with missing name was accepted");
+        }
+
+        // Parser config validation must reject fixed types with the wrong
+        // width instead of allowing unsafe field accessors.
+        {
+            {
+                std::ofstream badConfig(configPath);
+                badConfig << R"XML(
+<format name="eth">
+  <field name="dst-mac" type="mac-address" lengthBytes="4" next="DONE" />
+</format>
+)XML";
+            }
+            PktParserCfg badParser;
+            Check(badParser.LoadFile(configPath.string()) != 0,
+                "MAC-address field with a 4-byte length was accepted");
+
+            {
+                std::ofstream badConfig(configPath);
+                badConfig << R"XML(
+<format name="eth">
+  <field name="wide" type="unsigned" lengthBytes="9" next="DONE" />
+</format>
+)XML";
+            }
+            PktParserCfg wideParser;
+            Check(wideParser.LoadFile(configPath.string()) != 0,
+                "unsigned field wider than 64 bits was accepted");
+        }
+
         std::filesystem::remove(configPath);
+        std::filesystem::remove(tableConfigPath);
         std::cout << "Packet regression tests passed\n";
         return 0;
     }
     catch (const std::exception &error)
     {
         std::filesystem::remove(configPath);
+        std::filesystem::remove(tableConfigPath);
         std::cerr << "Packet regression test failed: " << error.what() << '\n';
         return 1;
     }

@@ -43,7 +43,7 @@ void LogList::Clear()
     std::lock_guard<std::recursive_mutex> lock(m_mutex);
     for (auto &entry: m_list)
     {
-        entry.pkt.clear();
+        entry.pkt.Clear();
     }
     m_count = 0;
     m_nextIdx = 0;

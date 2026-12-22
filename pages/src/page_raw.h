@@ -33,7 +33,7 @@ SOFTWARE.
 class PageRaw : public PageBase
 {
     uint32_t m_hexViewRowStartOffset;
-    uint32_t m_pktDataRows;
+    uint32_t m_pktDataRows = 0;
     PacketView m_pktView;
     uint32_t m_windowMS;
 

@@ -37,12 +37,17 @@ jobs:
             build-essential cmake xxd libpcap-dev libncurses-dev \
             libcap2-bin dpkg-dev file
 
+      - name: Determine version from tag
+        id: version
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
       - name: Configure tests
         run: >
           cmake -S . -B build/tests
           -DCMAKE_BUILD_TYPE=Debug
           -DBUILD_TESTING=ON
           -DBABYSHARK_WERROR=ON
+          -DBABYSHARK_VERSION=${{ steps.version.outputs.version }}
 
       - name: Build and run tests
         run: |
@@ -55,21 +60,17 @@ jobs:
           -DCMAKE_BUILD_TYPE=Release
           -DBUILD_TESTING=OFF
           -DBABYSHARK_WERROR=ON
+          -DBABYSHARK_VERSION=${{ steps.version.outputs.version }}
 
       - name: Build and package release
         run: |
           cmake --build build/release --parallel
           cpack --config build/release/CPackConfig.cmake -G DEB
 
-      - name: Verify Debian metadata
+      - name: Verify Debian package
         run: |
           deb=$(ls build/release/*.deb)
-          dpkg-deb --ctrl-tarfile "$deb" | tar -tf - | grep -q '^\./postinst$'
-          dpkg-deb -I "$deb" | grep -q 'libcap2-bin'
-          if dpkg-deb -I "$deb" | grep -q 'libc6-dev'; then
-            echo "Debian package should not depend on -dev packages" >&2
-            exit 1
-          fi
+          bash scripts/verify_deb.sh "$deb"
 
       - name: Publish GitHub release
         env:
