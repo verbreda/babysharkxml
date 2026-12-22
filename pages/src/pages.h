@@ -31,17 +31,41 @@ SOFTWARE.
 #include <string>
 #include <vector>
 
+class PageBase;
+
+// RAII wrapper around the ncurses screen: restores the terminal even when
+// the GUI exits through stack unwinding.
+class NcursesSession
+{
+    bool m_active;
+  public:
+    NcursesSession() : m_active(false) {}
+    ~NcursesSession() { End(); }
+
+    WINDOW *Begin();
+    void End();
+};
+
+// Safe to call repeatedly from normal code paths. Signal handlers only post a
+// byte to a self-pipe; the GUI thread calls this after consuming that byte.
+void RestoreTerminal();
+
+// Installs async-signal-safe SIGTERM/SIGHUP/SIGINT handlers that post to a
+// self-pipe. Returns false when the pipe or handlers cannot be installed.
 bool InstallTerminationSignalHandlers();
+
+// Non-blocking check used by the GUI loop to consume a posted termination
+// signal. Returns 0 when no signal is pending.
 int ConsumeTerminationSignal();
+
+// Last termination signal seen (0 when none), for the process exit status.
 int TerminationSignal();
 void ShutdownTerminationSignalHandlers();
-
-// Forward declaration to avoid circular dependencies
-class PageBase;
 
 class Pages
 {
   private:
+    NcursesSession m_session;
     WINDOW *m_pWin;
     uint32_t m_pageRows;
     uint32_t m_pageCols;

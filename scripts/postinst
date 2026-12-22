@@ -1,3 +1,23 @@
-#!/bin/bash
-echo "Running setcap on executable"
-sudo setcap cap_net_raw,cap_net_admin=eip /usr/sbin/babyshark
+#!/bin/sh
+# Debian maintainer script. dpkg runs this as root, so never invoke sudo.
+# Granting the capture capabilities is idempotent: setcap replaces the file's
+# capability set on every configure.
+set -e
+
+BINARY="${DPKG_ROOT:-}/usr/sbin/babysharkxml"
+
+case "$1" in
+    configure)
+        if [ ! -x "$BINARY" ]; then
+            echo "babysharkxml: $BINARY not found; skipping setcap" >&2
+        elif ! command -v setcap >/dev/null 2>&1; then
+            echo "babysharkxml: setcap not found; install libcap2-bin to enable" \
+                 "non-root capture" >&2
+        elif ! setcap cap_net_raw,cap_net_admin=eip "$BINARY"; then
+            echo "babysharkxml: unable to set capture capabilities on $BINARY;" \
+                 "the binary will require root" >&2
+        fi
+        ;;
+esac
+
+exit 0

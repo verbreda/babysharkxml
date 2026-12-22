@@ -39,7 +39,7 @@ StreamList::StreamList()
 
 StreamList::~StreamList()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
     for (uint32_t i = 0; i < STREAM_MAX_COUNT; i++)
     {
         delete m_list[i];
@@ -48,7 +48,7 @@ StreamList::~StreamList()
 
 void StreamList::Clear()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
     for (uint32_t i = 0; i < STREAM_MAX_COUNT; i++)
     {
         m_list[i]->Clear();
@@ -84,7 +84,7 @@ void StreamList::AddOrUpdate(std::unique_ptr<PktData> pPktData)
     {
         return;
     }
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
     for (uint32_t i = 0; i < STREAM_MAX_COUNT; i++)
     {
         if ((m_list[i]->IsInUse()) &&
@@ -100,7 +100,7 @@ void StreamList::AddOrUpdate(std::unique_ptr<PktData> pPktData)
 
 void StreamList::RemoveOld(uint64_t ageMS)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
     for (uint32_t i = 0; i < STREAM_MAX_COUNT; i++)
     {
         if ((m_list[i]->IsInUse()) && (m_list[i]->AgeMS() >= ageMS))
@@ -108,22 +108,27 @@ void StreamList::RemoveOld(uint64_t ageMS)
             m_list[i]->SetInUse(false);
         }
     }
-
 }
 
 struct StreamItem *StreamList::GetItem(uint32_t idx)
 {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
+    if (idx >= STREAM_MAX_COUNT)
+    {
+        return NULL;
+    }
     return m_list[idx];
 }
 
 struct StreamItem *StreamList::GetSelectedItem(void)
 {
-    return m_list[SelectedIdx()];
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
+    return m_list[m_selectedIdx];
 }
 
 void StreamList::Sort(const std::string &fieldName, bool desc)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
     bool swap = false;
     do
     {
@@ -162,13 +167,12 @@ void StreamList::Sort(const std::string &fieldName, bool desc)
                 }
             }
         }
-    }
-    while (swap == true);
+    } while (swap == true);
 }
 
 void StreamList::ClearStats()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
     for (uint32_t i = 0; i < STREAM_MAX_COUNT; i++)
     {
         m_list[i]->ClearStats();
@@ -177,7 +181,7 @@ void StreamList::ClearStats()
 
 void StreamList::UpdateStats()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
     for (uint32_t i = 0; i < STREAM_MAX_COUNT; i++)
     {
         if (m_list[i]->IsInUse())
@@ -187,24 +191,25 @@ void StreamList::UpdateStats()
     }
 }
 
-
-void StreamList::LockList()
+void StreamList::LockList() const
 {
     m_mutex.lock();
 }
 
-void StreamList::UnlockList()
+void StreamList::UnlockList() const
 {
     m_mutex.unlock();
 }
 
 uint32_t StreamList::SelectedIdx()
 {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
     return m_selectedIdx;
 }
 
 void StreamList::SetSelectedIdx(uint32_t selectedIdx)
 {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
     if (selectedIdx < STREAM_MAX_COUNT)
     {
         m_selectedIdx = selectedIdx;
@@ -213,16 +218,19 @@ void StreamList::SetSelectedIdx(uint32_t selectedIdx)
 
 void StreamList::Home()
 {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
     m_selectedIdx = 0;
 }
 
 void StreamList::End()
 {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
     m_selectedIdx = STREAM_MAX_COUNT - 1;
 }
 
 void StreamList::PageUp()
 {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
     m_selectedIdx = (m_selectedIdx >= PAGE_SCROLL_DEFAULT_COUNT) ?
         m_selectedIdx - PAGE_SCROLL_DEFAULT_COUNT :
         0;
@@ -230,6 +238,7 @@ void StreamList::PageUp()
 
 void StreamList::PageDown()
 {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
     m_selectedIdx =
         (m_selectedIdx + PAGE_SCROLL_DEFAULT_COUNT < STREAM_MAX_COUNT) ?
         m_selectedIdx + PAGE_SCROLL_DEFAULT_COUNT :
@@ -238,11 +247,13 @@ void StreamList::PageDown()
 
 void StreamList::LineUp()
 {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
     m_selectedIdx = (m_selectedIdx > 0) ? m_selectedIdx - 1 : 0;
 }
 
 void StreamList::LineDown()
 {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
     m_selectedIdx = (m_selectedIdx + 1 < STREAM_MAX_COUNT) ?
         m_selectedIdx + 1 :
         STREAM_MAX_COUNT - 1;

@@ -58,7 +58,11 @@ static void captureCallback(pcap_iface_mgr::InterfaceSession &session,
 //     return f.good();
 // }
 
-Data::Data() :
+Data::Data() : Data(std::string())
+{
+}
+
+Data::Data(const std::string &configFilePath) :
     m_isRunning(true),
     m_isPaused(false),
     m_showPortNames(true),
@@ -89,9 +93,16 @@ Data::Data() :
         ConfigDirs.push_back(usrDir);
     }
 
-    m_configFilePath = homeDir ?
-        (std::filesystem::path(homeDir) / "babyshark.xml").string() :
-        (std::filesystem::current_path() / "babyshark.xml").string();
+    if (!configFilePath.empty())
+    {
+        m_configFilePath = configFilePath;
+    }
+    else
+    {
+        m_configFilePath = homeDir ?
+            (std::filesystem::path(homeDir) / "babyshark.xml").string() :
+            (std::filesystem::current_path() / "babyshark.xml").string();
+    }
 
     LoadConfig();
 }

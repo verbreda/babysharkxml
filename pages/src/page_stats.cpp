@@ -25,76 +25,278 @@ SOFTWARE.
 #include "page_stats.h"
 #include "data.h"
 #include "draw_common.h"
+#include "pktstats.h"
+#include <net/if.h>
+#include <cstdio>
+#include <string>
 
-#define COL_0          (COL_S)
-#define COL_0_WIDTH    32
-#define COL_1          (COL_0 + COL_0_WIDTH + COL_GAP)
-#define COL_1_WIDTH    9
+#define COL_IDX_ID 0
+#define COL_IDX_NAME 1
+#define COL_IDX_DIR 2
+#define COL_IDX_BYTES 3
+#define COL_IDX_PKTS 4
+#define COL_IDX_BW 5
+#define COL_IDX_OVERSIZE 6
+#define COL_IDX_ERRORS 7
 
-#define DATA_ROW_START 3
+#define COL_WIDTH_ID 2
+#define COL_WIDTH_NAME IFNAMSIZ
+#define COL_WIDTH_DIR 3
+#define COL_WIDTH_BYTES 9
+#define COL_WIDTH_PKTS 9
+#define COL_WIDTH_BW 9
+#define COL_WIDTH_OVERSIZE 9
+#define COL_WIDTH_ERRORS 9
+
+static const std::string g_colWireHeaders1[] =
+{
+    "", "", "", "Wire", "Packets", "BW", "Oversz", "Reject"
+};
+
+static const std::string g_colDataHeaders1[] =
+{
+    "", "", "", "Data", "Packets", "BW", "Oversz", "Reject"
+};
+
+static const std::string g_colHeaders2[] =
+{
+    "Id", "IF", "Dir", "Bytes", "no.", "bps", "no.", "no."
+};
+
+static const uint32_t g_colWidths[] =
+{
+    COL_WIDTH_ID,
+    COL_WIDTH_NAME,
+    COL_WIDTH_DIR,
+    COL_WIDTH_BYTES,
+    COL_WIDTH_PKTS,
+    COL_WIDTH_BW,
+    COL_WIDTH_OVERSIZE,
+    COL_WIDTH_ERRORS
+};
+
+static const Align g_colAlign[] =
+{
+    AlignRight,
+    AlignLeft,
+    AlignLeft,
+    AlignRight,
+    AlignRight,
+    AlignRight,
+    AlignRight,
+    AlignRight
+};
 
 PageStats::PageStats(WINDOW *pWin, uint32_t rows, uint32_t cols, Data &data) :
-    PageBase(pWin, rows, cols, data, PAGE_NAME_STATS)
+    PageBase(pWin, rows, cols, data, PAGE_NAME_STATS),
+    TableDef(data.Config, HEADER_ROW_START, rows - 5, cols)
 {
 }
 
-void PageStats::DrawHeaders()
+void PageStats::Resize(uint32_t rows, uint32_t cols)
 {
-    int row = HEADER_ROW_START;
+    PageBase::Resize(rows, cols);
+    TableDef::SetSize(rows - 5, cols);
+}
 
-    SetThemeColor(THEME_COLOR_HEADER_FG, THEME_COLOR_PRIMARY_BG);
-    mvwprintw(m_pWin, row, COL_0, "%s", "Cummulative Statistic");
-    mvwhline(m_pWin, row + 1, COL_0, 0, COL_0_WIDTH);
+uint32_t PageStats::GetColumnWidth(uint32_t colIdx)
+{
+    return g_colWidths[colIdx];
+}
 
-    mvwprintw(m_pWin, row, COL_1, "%s", "Value");
-    mvwhline(m_pWin, row + 1, COL_1, 0, COL_1_WIDTH);
+Align PageStats::GetColumnAlignment(uint32_t colIdx)
+{
+    return g_colAlign[colIdx];
+}
+
+std::string PageStats::GetColumnHeader1(uint32_t colIdx)
+{
+    if (GetData().IsWireStats())
+    {
+        return g_colWireHeaders1[colIdx];
+    }
+    return g_colDataHeaders1[colIdx];
+}
+
+std::string PageStats::GetColumnHeader2(uint32_t colIdx)
+{
+    return g_colHeaders2[colIdx];
+}
+
+uint32_t PageStats::GetColumnCount(void)
+{
+    return 8;
+}
+
+uint32_t PageStats::GetRowCount(void)
+{
+    return static_cast<uint32_t>(GetData().InterfaceCount());
+}
+
+uint32_t PageStats::GetRowsPerEntry(void)
+{
+    return 2;
+}
+
+std::string PageStats::GetCellStringData(uint32_t entryIdx, uint32_t line, uint32_t col)
+{
+    if (entryIdx >= GetData().InterfaceCount())
+    {
+        return "";
+    }
+
+    const pcap_iface_mgr::InterfaceInfo info = GetData().InterfaceAt(entryIdx);
+    const pcap_iface_mgr::InterfaceSession *pSession = GetData().SessionAt(entryIdx);
+    if (pSession == nullptr || info.name.empty())
+    {
+        return "";
+    }
+
+    char tmpStr[32];
+    const pcap_iface_mgr::PacketStats &sessionStats = pSession->stats();
+
+    if (line == 0)
+    {
+        switch (col)
+        {
+        case COL_IDX_ID:
+            return std::to_string(entryIdx);
+        case COL_IDX_NAME:
+            return info.name;
+        case COL_IDX_DIR:
+            return "RX";
+        case COL_IDX_BYTES:
+            Base10ToSIStr(GetData().IsWireStats() ?
+                sessionStats.total_rx_wire_bytes() :
+                sessionStats.total_rx_bytes(),
+                tmpStr, sizeof(tmpStr));
+            return std::string(tmpStr);
+        case COL_IDX_PKTS:
+            Base10ToSIStr(sessionStats.total_rx_packets(), tmpStr, sizeof(tmpStr));
+            return std::string(tmpStr);
+        case COL_IDX_BW:
+            Base10ToSIStr(sessionStats.rx_bits_per_second(), tmpStr, sizeof(tmpStr));
+            return std::string(tmpStr);
+        case COL_IDX_OVERSIZE:
+            Base10ToSIStr(sessionStats.rx_oversize_packets(), tmpStr, sizeof(tmpStr));
+            return std::string(tmpStr);
+        case COL_IDX_ERRORS:
+            Base10ToSIStr(GetData().ParserRejectedPkts(entryIdx), tmpStr, sizeof(tmpStr));
+            return std::string(tmpStr);
+        default:
+            return "";
+        }
+    }
+
+    switch (col)
+    {
+    case COL_IDX_DIR:
+        return "TX";
+    case COL_IDX_BYTES:
+        Base10ToSIStr(GetData().IsWireStats() ?
+            sessionStats.total_tx_wire_bytes() :
+            sessionStats.total_tx_bytes(),
+            tmpStr, sizeof(tmpStr));
+        return std::string(tmpStr);
+    case COL_IDX_PKTS:
+        Base10ToSIStr(sessionStats.total_tx_packets(), tmpStr, sizeof(tmpStr));
+        return std::string(tmpStr);
+    case COL_IDX_BW:
+        Base10ToSIStr(sessionStats.tx_bits_per_second(), tmpStr, sizeof(tmpStr));
+        return std::string(tmpStr);
+    case COL_IDX_OVERSIZE:
+    case COL_IDX_ERRORS:
+    case COL_IDX_ID:
+    case COL_IDX_NAME:
+    default:
+        return "";
+    }
+}
+
+uint32_t PageStats::GetHeaderCount(void)
+{
+    return 2;
+}
+
+ThemeColor PageStats::GetCellForeColor(uint32_t entryIdx, uint32_t colIdx)
+{
+    if (entryIdx >= GetData().InterfaceCount())
+    {
+        return THEME_COLOR_NORMAL_FG;
+    }
+    const pcap_iface_mgr::InterfaceSession *pSession = GetData().SessionAt(entryIdx);
+    if (pSession != nullptr && colIdx == COL_IDX_ID)
+    {
+        return THEME_COLOR_HEADER_FG;
+    }
+    return THEME_COLOR_NORMAL_FG;
 }
 
 void PageStats::DrawData()
 {
-    int row = DATA_ROW_START;
+    GetData().LockInterfaces();
+    TableDef::DrawData(m_pWin);
+    GetData().UnlockInterfaces();
+}
 
-    char tmpStr[10];
+void PageStats::DrawHeaders()
+{
+    TableDef::DrawHeaders(m_pWin);
+}
 
-    SetThemeColor(THEME_COLOR_NORMAL_FG, THEME_COLOR_PRIMARY_BG);
+bool PageStats::OnKeyPress(int ch)
+{
+    switch (ch)
+    {
+    case KEY_HOME:
+        GetData().Home();
+        return true;
+    case KEY_END:
+        GetData().End();
+        return true;
+    case KEY_PPAGE:
+        GetData().PageUp();
+        return true;
+    case KEY_NPAGE:
+        GetData().PageDown();
+        return true;
+    case KEY_UP:
+        GetData().LineUp();
+        return true;
+    case KEY_DOWN:
+        GetData().LineDown();
+        return true;
+    case 'W':
+        if (GetData().IsWireStats())
+        {
+            GetData().SetDataStats();
+        }
+        else
+        {
+            GetData().SetWireStats();
+        }
+        return true;
+    default:
+        break;
+    }
+    return false;
+}
 
-    mvwprintw(m_pWin, row, COL_0, "%s", "Packets");
-    mvwprintw(m_pWin,
-        row++,
-        COL_1,
-        "%*" PRIu64,
-        COL_1_WIDTH,
-        GetData().Stats.TotalPkts());
+int32_t PageStats::GetSelectedIdx(void)
+{
+    return static_cast<int32_t>(GetData().SelectedIdx());
+}
 
-    mvwprintw(m_pWin, row, COL_0, "%s", "Data bytes");
-    mvwprintw(m_pWin,
-        row++,
-        COL_1,
-        "%*" PRIu64,
-        COL_1_WIDTH,
-        GetData().Stats.TotalDataBytes());
-
-    mvwprintw(m_pWin, row, COL_0, "%s", "Wire bytes");
-    mvwprintw(m_pWin,
-        row++,
-        COL_1,
-        "%*" PRIu64,
-        COL_1_WIDTH,
-        GetData().Stats.TotalWireBytes());
-
-    mvwprintw(m_pWin, row, COL_0, "%s", "Data Bandwidth (bps)");
-    Base10ToSIStr(GetData().Stats.DataBandwidth(), tmpStr);
-    mvwprintw(m_pWin, row++, COL_1, "%*s", COL_1_WIDTH, tmpStr);
-
-    mvwprintw(m_pWin, row, COL_0, "%s", "Wire Bandwidth (bps)");
-    Base10ToSIStr(GetData().Stats.WireBandwidth(), tmpStr);
-    mvwprintw(m_pWin, row++, COL_1, "%*s", COL_1_WIDTH, tmpStr);
-
-    mvwprintw(m_pWin, row, COL_0, "%s", "Peak Data Bandwidth (bps)");
-    Base10ToSIStr(GetData().Stats.PeakDataBandwidth(), tmpStr);
-    mvwprintw(m_pWin, row++, COL_1, "%*s", COL_1_WIDTH, tmpStr);
-
-    mvwprintw(m_pWin, row, COL_0, "%s", "Peak Wire Bandwidth (bps)");
-    Base10ToSIStr(GetData().Stats.PeakWireBandwidth(), tmpStr);
-    mvwprintw(m_pWin, row++, COL_1, "%*s", COL_1_WIDTH, tmpStr);
+bool PageStats::OnMouseEvent(MEVENT event)
+{
+    if (event.bstate == BUTTON1_CLICKED)
+    {
+        int32_t idx = GetEntryByRow((uint32_t)event.y);
+        if (idx >= 0)
+        {
+            GetData().SetSelectedIdx((uint32_t)idx);
+            return true;
+        }
+    }
+    return false;
 }

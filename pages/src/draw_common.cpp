@@ -30,6 +30,18 @@ SOFTWARE.
 #include <stdlib.h>
 #include <unistd.h>
 
+static bool g_colorsEnabled = true;
+
+bool ColorsEnabled()
+{
+    return g_colorsEnabled && has_colors();
+}
+
+void SetColorsEnabled(bool enabled)
+{
+    g_colorsEnabled = enabled;
+}
+
 void init_colorpairs(void)
 {
     for (int bg = 0; bg < 8; bg++)

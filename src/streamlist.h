@@ -35,15 +35,17 @@ SOFTWARE.
 class StreamList
 {
     StreamItem *m_list[STREAM_MAX_COUNT];
-    std::mutex m_mutex;
+    // UI pages lock the list externally and then call accessors, so the
+    // internal locks must be recursive.
+    mutable std::recursive_mutex m_mutex;
     uint32_t m_selectedIdx;
 
   public:
     StreamList();
     ~StreamList();
 
-    void LockList();
-    void UnlockList();
+    void LockList() const;
+    void UnlockList() const;
 
     uint32_t SelectedIdx();
 

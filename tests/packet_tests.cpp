@@ -252,6 +252,54 @@ int main()
                   ETH_MAX_PKT_LEN_B + 1),
             "packet larger than the receive buffer limit was accepted");
 
+        // Regression: VLAN-tagged frames parse eth.typelen multiple times.
+        // The parser must evaluate decisions using the latest parsed value,
+        // not the first stored value for that field name.
+        {
+            std::vector<uint8_t> vlanUdp(14 + 4 + 20 + 8, 0);
+            // Ethernet dst/src
+            const std::vector<uint8_t> dst = {0x01, 0x00, 0x5e, 0x00, 0x00, 0x01};
+            const std::vector<uint8_t> src = {0x00, 0x11, 0x22, 0x33, 0x44, 0x55};
+            std::copy(dst.begin(), dst.end(), vlanUdp.begin());
+            std::copy(src.begin(), src.end(), vlanUdp.begin() + 6);
+            // VLAN tag: TPID 0x8100, TCI PCP=5 DEI=0 VID=100 => 0xA064
+            vlanUdp[12] = 0x81; vlanUdp[13] = 0x00;
+            vlanUdp[14] = 0xA0; vlanUdp[15] = 0x64;
+            // Inner ethertype IPv4
+            vlanUdp[16] = 0x08; vlanUdp[17] = 0x00;
+            // IPv4 header (no options)
+            size_t ip = 18;
+            vlanUdp[ip + 0] = 0x45; // version/ihl
+            vlanUdp[ip + 1] = 0x00; // dscp/ecn
+            vlanUdp[ip + 2] = 0x00; vlanUdp[ip + 3] = 28; // total length
+            vlanUdp[ip + 4] = 0x12; vlanUdp[ip + 5] = 0x34; // id
+            vlanUdp[ip + 6] = 0x00; vlanUdp[ip + 7] = 0x00; // flags/frag
+            vlanUdp[ip + 8] = 64;    // ttl
+            vlanUdp[ip + 9] = 17;    // protocol UDP
+            vlanUdp[ip + 10] = 0x00; vlanUdp[ip + 11] = 0x00; // checksum
+            vlanUdp[ip + 12] = 192; vlanUdp[ip + 13] = 168; vlanUdp[ip + 14] = 1; vlanUdp[ip + 15] = 10;
+            vlanUdp[ip + 16] = 239; vlanUdp[ip + 17] = 0;   vlanUdp[ip + 18] = 0; vlanUdp[ip + 19] = 1;
+            // UDP header
+            size_t udp = ip + 20;
+            vlanUdp[udp + 0] = 0x04; vlanUdp[udp + 1] = 0xD2; // src 1234
+            vlanUdp[udp + 2] = 0x04; vlanUdp[udp + 3] = 0xD3; // dst 1235
+            vlanUdp[udp + 4] = 0x00; vlanUdp[udp + 5] = 8;    // length
+            vlanUdp[udp + 6] = 0x00; vlanUdp[udp + 7] = 0x00; // checksum
+
+            auto vlanParsed = PktParser::ParsePkt(&builtinParser,
+                0,
+                vlanUdp.data(),
+                static_cast<uint32_t>(vlanUdp.size()));
+            Check(vlanParsed != nullptr,
+                "VLAN-tagged IPv4/UDP packet was rejected (possible repeated-field lookup bug)");
+            Check(vlanParsed->StringAt("eth.ctag-vid") == "100",
+                "VLAN VID was parsed incorrectly: " + vlanParsed->StringAt("eth.ctag-vid"));
+            Check(vlanParsed->StringAt("ipv4.protocol") == "17",
+                "inner IPv4 header was not parsed after VLAN tag");
+            Check(vlanParsed->StringAt("udp.dst-port") == "1235",
+                "UDP payload was not parsed after VLAN-tagged IPv4");
+        }
+
         // Exercise the serializer path used by packet construction: a
         // schema-sized-zero byte array must still emit the bytes parsed from
         // its dynamic value.

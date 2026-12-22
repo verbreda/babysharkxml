@@ -1,24 +1,35 @@
-#!/usr/bin/bash
+#!/usr/bin/env bash
+# AI-assisted: portions of this script were generated or modified with AI
+# assistance (OpenCode / Big Pickle) and reviewed by the maintainer.
+# Licensed under the MIT License; see LICENSE and AI_USAGE.md.
+#
+# Generate help.cpp from help.txt. Usage: gen_help_cpp.sh <infile> <outfile>
+# XXD_BIN may be set by CMake to override the xxd executable.
+set -euo pipefail
 
-INFILE=$(realpath $1)
-OUTFILE=$(realpath $2)
+if [ "$#" -ne 2 ]; then
+    echo "Usage: $0 <infile> <outfile>" >&2
+    exit 2
+fi
+
+INFILE=$(realpath -- "$1")
+OUTFILE=$(realpath -m -- "$2")
+XXD=${XXD_BIN:-xxd}
+
+if [ ! -f "$INFILE" ]; then
+    echo "Input file not found: $INFILE" >&2
+    exit 2
+fi
 
 echo "INFILE: ${INFILE}"
 echo "OUTFILE: ${OUTFILE}"
 
-INPATH="$(dirname -- ${INFILE})"
-echo "INPATH: ${INPATH}"
+# -n fixes the C symbol names, so no error-prone sed rewriting of a
+# path-derived symbol is needed. Write via a temporary file so a failed
+# generation cannot leave a stale help.cpp behind.
+TMPFILE="${OUTFILE}.tmp.$$"
+trap 'rm -f "$TMPFILE"' EXIT
 
-ARR_NAME="$(echo $INPATH | tr '\/-' '_')_help_txt"
-LEN_NAME="${ARR_NAME}_len"
-
-NEW_ARR_NAME="help"
-NEW_LEN_NAME="help_len"
-
-xxd -i ${INFILE} ${OUTFILE}
-
-echo "Replacing ${ARR_NAME} with ${NEW_ARR_NAME}"
-sed -i -e "s/${ARR_NAME}/${NEW_ARR_NAME}/g" ${OUTFILE}
-
-echo "Replacing ${LEN_NAME} with ${NEW_LEN_NAME}"
-sed -i -e "s/${LEN_NAME}/${NEW_LEN_NAME}/g" ${OUTFILE}
+"$XXD" -i -n help -- "$INFILE" "$TMPFILE"
+mv -f -- "$TMPFILE" "$OUTFILE"
+trap - EXIT

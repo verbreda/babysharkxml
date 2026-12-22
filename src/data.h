@@ -64,6 +64,7 @@ class Data
   private:
     std::atomic<bool> m_isRunning;
     std::atomic<bool> m_isPaused;
+    bool m_showWireStats = true;
     bool m_showPortNames;
     bool m_enableMouse;
     std::string m_configFilePath;
@@ -88,6 +89,7 @@ class Data
 
   public:
     Data();
+    explicit Data(const std::string &configFilePath);
     ~Data();
 
     // Configuration access
@@ -179,6 +181,29 @@ class Data
             m_selectedIdx + 1 :
             static_cast<uint32_t>(m_ifaceInfos.size() - 1);
     }
+
+    void PageUp()
+    {
+        std::lock_guard<std::recursive_mutex> lock(m_ifaceMutex);
+        m_selectedIdx = (m_selectedIdx >= 10) ? m_selectedIdx - 10 : 0;
+    }
+
+    void PageDown()
+    {
+        std::lock_guard<std::recursive_mutex> lock(m_ifaceMutex);
+        if (m_ifaceInfos.empty())
+        {
+            m_selectedIdx = 0;
+            return;
+        }
+        m_selectedIdx = (m_selectedIdx + 10 < m_ifaceInfos.size()) ?
+            m_selectedIdx + 10 :
+            static_cast<uint32_t>(m_ifaceInfos.size() - 1);
+    }
+
+    void SetWireStats() { m_showWireStats = true; }
+    void SetDataStats() { m_showWireStats = false; }
+    bool IsWireStats() const { return m_showWireStats; }
 
     uint32_t CapturingCount() const;
     uint32_t TransmittingCount() const;

@@ -73,7 +73,7 @@ std::unique_ptr<PktData> PktParser::ParsePkt(PktParserCfg *pParserCfg,
             uint32_t lengthBits = pField->BitCount();
             if (!pField->LengthString().empty())
             {
-                if (pPktData->count(pField->LengthString()) == 0 ||
+                if (!pPktData->HasField(pField->LengthString()) ||
                     pField->LengthNode() == nullptr ||
                     pField->LengthNode()->NodeType() !=
                         PktParserCfgNodeTypeField)
@@ -97,7 +97,7 @@ std::unique_ptr<PktData> PktParser::ParsePkt(PktParserCfg *pParserCfg,
                 try
                 {
                     lengthValue =
-                        pPktData->at(pField->LengthString()).ToU32();
+                        pPktData->FieldAt(pField->LengthString()).ToU32();
                 }
                 catch (const std::exception &)
                 {
@@ -165,7 +165,7 @@ std::unique_ptr<PktData> PktParser::ParsePkt(PktParserCfg *pParserCfg,
                      dynamic_cast<const PktParserCfgDecision *>(pNode))
         {
             if (pDecision->CompareFieldStr().empty() ||
-                pPktData->count(pDecision->CompareFieldStr()) == 0)
+                !pPktData->HasField(pDecision->CompareFieldStr()))
             {
                 std::cerr << "ERROR: decision compare field is missing"
                           << std::endl;
@@ -173,7 +173,7 @@ std::unique_ptr<PktData> PktParser::ParsePkt(PktParserCfg *pParserCfg,
             }
 
             const PktDataValue &value =
-                pPktData->at(pDecision->CompareFieldStr());
+                pPktData->FieldAt(pDecision->CompareFieldStr());
             pNode = (value == pDecision->CompareValue()) ?
                 pDecision->TrueNext() : pDecision->FalseNext();
         }

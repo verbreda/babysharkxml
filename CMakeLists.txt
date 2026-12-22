@@ -4,11 +4,19 @@ project(babysharkxml VERSION 1.0 LANGUAGES CXX)
 include(CTest)
 find_package(Threads REQUIRED)
 find_package(Curses REQUIRED)
+find_program(XXD_BIN NAMES xxd)
+if(NOT XXD_BIN)
+    message(FATAL_ERROR "xxd is required to generate help.cpp")
+endif()
 find_path(PCAP_INCLUDE_DIR pcap.h)
 find_library(PCAP_LIBRARY pcap)
 if(NOT PCAP_INCLUDE_DIR OR NOT PCAP_LIBRARY)
     message(FATAL_ERROR "libpcap development files are required")
 endif()
+
+option(BABYSHARK_DEB_SETCAP
+    "Grant capture capabilities to the installed binary in the DEB postinst"
+    ON)
 
 file(GLOB CPP_SOURCES CONFIGURE_DEPENDS src/*.cpp)
 set(CORE_SOURCES ${CPP_SOURCES})
@@ -17,8 +25,20 @@ list(REMOVE_ITEM CORE_SOURCES "${CMAKE_SOURCE_DIR}/src/main.cpp")
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.24")
     set(CMAKE_COLOR_DIAGNOSTICS ON)
+endif()
+
+option(BABYSHARK_WERROR "Treat compiler warnings as errors" OFF)
+if(BABYSHARK_WERROR)
+    add_compile_options(-Werror)
+endif()
+
+option(BABYSHARK_SANITIZE "Build with AddressSanitizer and UBSan" OFF)
+if(BABYSHARK_SANITIZE)
+    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=address,undefined)
 endif()
 
 add_compile_definitions(VERSION=\"${CMAKE_PROJECT_VERSION}\")
@@ -50,7 +70,9 @@ target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE pageslib babysharkcore)
 add_custom_command(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/help.cpp
     DEPENDS ${CMAKE_SOURCE_DIR}/help.txt
-    COMMAND ${CMAKE_SOURCE_DIR}/scripts/gen_help_cpp.sh ${CMAKE_SOURCE_DIR}/help.txt ${CMAKE_CURRENT_BINARY_DIR}/help.cpp)
+    COMMAND ${CMAKE_COMMAND} -E env XXD_BIN=${XXD_BIN}
+            ${CMAKE_SOURCE_DIR}/scripts/gen_help_cpp.sh
+            ${CMAKE_SOURCE_DIR}/help.txt ${CMAKE_CURRENT_BINARY_DIR}/help.cpp)
 
 if(BUILD_TESTING)
     add_executable(babyshark_packet_tests tests/packet_tests.cpp)
@@ -74,14 +96,26 @@ COMPONENT linapp
 DESTINATION "/usr/sbin"
 CONFIGURATIONS Release Debug)
 
-install(CODE
-    "execute_process(COMMAND ${CMAKE_SOURCE_DIR}/scripts/postinst)"
-    COMPONENT linapp)
-
 # Build debian package
 SET(CPACK_GENERATOR "DEB")
-SET(CPACK_DEBIAN_PACKAGE_MAINTAINER "David Verbree") #required
-SET(CPACK_DEBIAN_PACKAGE_DEPENDS "libpcap-dev (>=1.0), libncurses-dev (>=6.0), libc6-dev (>=2.0)")
-SET(CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA "${CMAKE_SOURCE_DIR}/scripts/postinst;")
+SET(CPACK_PACKAGE_NAME "babysharkxml")
+SET(CPACK_PACKAGE_VENDOR "David Verbree")
+SET(CPACK_PACKAGE_CONTACT "David Verbree <david@verbree.org>")
+SET(CPACK_PACKAGE_DESCRIPTION_SUMMARY
+  "Text-based network monitoring and packet debug tool (XML-configured)")
+SET(CPACK_DEBIAN_PACKAGE_MAINTAINER "David Verbree <david@verbree.org>")
+SET(CPACK_DEBIAN_PACKAGE_SECTION "net")
+SET(CPACK_DEBIAN_PACKAGE_PRIORITY "optional")
+SET(CPACK_DEBIAN_FILE_NAME "DEB-DEFAULT")
+# Generate runtime dependencies from the linked binary.
+SET(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+SET(CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA "")
+if(BABYSHARK_DEB_SETCAP)
+    # libcap2-bin provides setcap for the postinst. The postinst must be
+    # shipped as Debian control metadata (not run at build/install time).
+    SET(CPACK_DEBIAN_PACKAGE_DEPENDS "libcap2-bin")
+    LIST(APPEND CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA
+         "${CMAKE_SOURCE_DIR}/scripts/postinst")
+endif()
 INCLUDE(CPack)
 

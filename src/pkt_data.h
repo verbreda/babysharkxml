@@ -70,6 +70,9 @@ class PktData : public PktDataMap
 
     void insert(PktDataValue pktDataVal);
 
+    bool HasField(const std::string &key) const;
+    const PktDataValue &FieldAt(const std::string &key) const;
+
     std::string StringAt(const std::string &key);
 
     std::size_t hash() const

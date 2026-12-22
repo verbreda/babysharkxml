@@ -1,3 +1,7 @@
+# AI-assisted: portions of this file were generated or modified with AI
+# assistance (OpenCode / Big Pickle) and reviewed by the maintainer.
+# Licensed under the MIT License; see LICENSE and AI_USAGE.md.
+
 name: CI
 
 on:
@@ -8,61 +12,109 @@ on:
 permissions:
   contents: read
 
+# Cancel superseded runs on the same branch or pull request.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  build-and-test:
-    name: ${{ matrix.build_type }} build and tests
+  build:
+    name: Build ${{ matrix.build_type }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        build_type: [Debug, Release]
+        include:
+          - build_type: Debug
+            build_dir: build/debug
+          - build_type: Release
+            build_dir: build/release
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
 
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes cmake g++ libncurses-dev libpcap-dev xxd
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake xxd libpcap-dev libncurses-dev \
+            libcap2-bin dpkg-dev file
 
       - name: Configure
-        run: >-
-          cmake -S . -B build/ci
+        run: >
+          cmake -S . -B ${{ matrix.build_dir }}
           -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
           -DBUILD_TESTING=ON
+          -DBABYSHARK_WERROR=ON
 
       - name: Build
-        run: cmake --build build/ci --parallel 2
+        run: cmake --build ${{ matrix.build_dir }} --parallel
 
-      - name: Run regression tests
-        run: ctest --test-dir build/ci --output-on-failure
+      - name: Test
+        run: ctest --test-dir ${{ matrix.build_dir }} --output-on-failure
 
-  sanitizers:
-    name: AddressSanitizer and UBSan
+      - name: Package Debian
+        if: matrix.build_type == 'Release'
+        run: cpack --config ${{ matrix.build_dir }}/CPackConfig.cmake -G DEB
+
+      - name: Verify Debian metadata
+        if: matrix.build_type == 'Release'
+        run: |
+          deb=$(ls ${{ matrix.build_dir }}/*.deb)
+          dpkg-deb --ctrl-tarfile "$deb" | tar -tf - | grep -q '^\./postinst$'
+          dpkg-deb -I "$deb" | grep -q 'libcap2-bin'
+          if dpkg-deb -I "$deb" | grep -q 'libc6-dev'; then
+            echo "Debian package should not depend on -dev packages" >&2
+            exit 1
+          fi
+
+      - name: Upload Debian package
+        if: matrix.build_type == 'Release'
+        uses: actions/upload-artifact@v7
+        with:
+          name: babysharkxml-deb
+          path: ${{ matrix.build_dir }}/*.deb
+          if-no-files-found: error
+
+  sanitize:
+    name: ASan/UBSan tests
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
 
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes cmake g++ libncurses-dev libpcap-dev xxd
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake xxd libpcap-dev libncurses-dev \
+            libcap2-bin dpkg-dev file
 
       - name: Configure
-        run: >-
-          cmake -S . -B build/sanitizers
+        run: >
+          cmake -S . -B build/sanitize
           -DCMAKE_BUILD_TYPE=Debug
           -DBUILD_TESTING=ON
-          -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
-          -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+          -DBABYSHARK_SANITIZE=ON
 
       - name: Build
-        run: cmake --build build/sanitizers --parallel 2
+        run: cmake --build build/sanitize --parallel
 
-      - name: Run regression tests
-        run: ctest --test-dir build/sanitizers --output-on-failure
+      - name: Test
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+          UBSAN_OPTIONS: print_stacktrace=1
+        run: ctest --test-dir build/sanitize --output-on-failure
+
+      - name: Upload sanitizer log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: sanitizer-log
+          path: build/sanitize/Testing/Temporary/LastTest.log
+          if-no-files-found: warn

@@ -41,9 +41,9 @@ struct LogEntry
 class LogList
 {
     LogEntry m_list[LOG_MAX_COUNT];
-    std::mutex m_mutex;
+    // Pages lock the list externally and then call the accessors below.
+    mutable std::recursive_mutex m_mutex;
     uint32_t m_nextIdx = 0;
-    uint32_t m_lastIdx = 0;
     std::atomic<uint32_t> m_count{0};
     uint32_t m_nextPktNo = 0;
 
@@ -51,15 +51,8 @@ class LogList
     LogList();
     ~LogList();
 
-    void LockList()
-    {
-        m_mutex.lock();
-    }
-
-    void UnlockList()
-    {
-        m_mutex.unlock();
-    }
+    void LockList() const { m_mutex.lock(); }
+    void UnlockList() const { m_mutex.unlock(); }
 
     void AddEntry(const PktData& pktData, struct timeval ts);
     void Clear();

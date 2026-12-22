@@ -93,27 +93,72 @@ void PktData::clear(void)
     m_rawPktLenB = 0;
 }
 
-std::string PktData::StringAt(const std::string &key)
+bool PktData::HasField(const std::string &key) const
 {
-
     if (count(key) > 0)
     {
-        PktDataValue pktDataVal = at(key);
-        return pktDataVal.ToString();
+        return true;
     }
-    else
-    {
-        if (key.find_first_of(".*+?^$[](){}|\\") != std::string::npos)
-        {
-            // try regex
-            std::regex pattern(key, std::regex::ECMAScript);
 
-            for (const auto &pair: *this)
+    // Support lookups by base name when repeated fields were stored as key[1], key[2], ...
+    return count(key + "[1]") > 0;
+}
+
+const PktDataValue &PktData::FieldAt(const std::string &key) const
+{
+    auto it = find(key);
+    if (it != end())
+    {
+        // Return the latest value for this base name if indexed duplicates exist.
+        std::string indexedKey = key + "[1]";
+        auto indexedIt = find(indexedKey);
+        if (indexedIt == end())
+        {
+            return it->second;
+        }
+
+        uint32_t idx = 1;
+        auto latest = indexedIt;
+        while (true)
+        {
+            ++idx;
+            indexedKey = key + "[" + std::to_string(idx) + "]";
+            indexedIt = find(indexedKey);
+            if (indexedIt == end())
             {
-                if (std::regex_match(pair.first, pattern))
-                {
-                    return pair.second.ToString();
-                }
+                return latest->second;
+            }
+            latest = indexedIt;
+        }
+    }
+
+    // Allow direct lookup of an indexed key.
+    const auto direct = find(key);
+    if (direct != end())
+    {
+        return direct->second;
+    }
+
+    throw std::out_of_range("Field not found: " + key);
+}
+
+std::string PktData::StringAt(const std::string &key)
+{
+    if (HasField(key))
+    {
+        return FieldAt(key).ToString();
+    }
+
+    if (key.find_first_of(".*+?^$[](){}|\\") != std::string::npos)
+    {
+        // try regex
+        std::regex pattern(key, std::regex::ECMAScript);
+
+        for (const auto &pair: *this)
+        {
+            if (std::regex_match(pair.first, pattern))
+            {
+                return pair.second.ToString();
             }
         }
     }

@@ -32,6 +32,7 @@ SOFTWARE.
 #include "page_options.h"
 #include "page_raw.h"
 #include "page_stats.h"
+#include "draw_common.h"
 #include <cerrno>
 #include <csignal>
 #include <cstring>
@@ -44,6 +45,8 @@ static const int g_handledSignals[] = {SIGTERM, SIGHUP, SIGINT};
 static struct sigaction g_previousSignalActions[
     sizeof(g_handledSignals) / sizeof(g_handledSignals[0])];
 static size_t g_installedSignalCount = 0;
+
+static bool g_terminalRestored = false;
 
 static void OnTerminationSignal(int signalNumber)
 {
@@ -145,6 +148,42 @@ void ShutdownTerminationSignalHandlers()
     // restored. The process reclaims them at exit.
 }
 
+WINDOW *NcursesSession::Begin()
+{
+    if (m_active)
+    {
+        return stdscr;
+    }
+
+    WINDOW *pWin = initscr();
+    m_active = (pWin != NULL);
+    return pWin;
+}
+
+void NcursesSession::End()
+{
+    if (!m_active)
+    {
+        return;
+    }
+    m_active = false;
+    RestoreTerminal();
+}
+
+void RestoreTerminal()
+{
+    // Function-local guard keeps repeated calls from ending ncurses more than
+    // once. This is only called from normal code, never from a signal handler.
+    static bool restored = false;
+    if (restored || g_terminalRestored)
+    {
+        return;
+    }
+    restored = true;
+    g_terminalRestored = true;
+    endwin();
+}
+
 static const char *g_shark =
     " ____          ______     __   _____ _    _          _____  _  __\n"
     "|  _ \\   /\\   |  _ \\ \\   / /  / ____| |  | |   /\\   |  __ \\| |/ /\n"
@@ -159,71 +198,13 @@ void Pages::ShowSplash(void)
     wclear(m_pWin);
     wmove(m_pWin, 0, 0);
 
-#if 0
-    int c = 0;
-    int r = 0;
-
-    wprintw(m_pWin, "Colors: %d ColorPairs %d", COLORS, COLOR_PAIRS);
-    r++;
-
-    for (int bg = 0; bg < 8; bg++)
-    {
-        if(bg % 2 ==0)
-        {
-            c = 0;
-            r++;
-        }
-
-        wmove(m_pWin, r, c);
-        for (int fg = 0; fg < 8; fg++)
-        {
-            wattron(m_pWin, COLOR_PAIR(colornum(fg, bg)));
-            wprintw(m_pWin, "%02d", colornum(fg, bg));
-            c+=2;
-            wattroff(m_pWin, COLOR_PAIR(colornum(fg, bg)));
-            waddch(m_pWin, ' ');
-            c++;
-        }
-    }
-    r++;
-
-    wattron(m_pWin, A_BOLD);
-    for (int bg = 0; bg < 8; bg++)
-    {
-        if(bg % 2 ==0)
-        {
-            c = 0;
-            r++;
-        }
-
-        wmove(m_pWin, r, c);
-        for (int fg = 0; fg < 8; fg++)
-        {
-            wattron(m_pWin, COLOR_PAIR(colornum(fg, bg)));
-            wprintw(m_pWin, "%02d", colornum(fg, bg));
-            c+=2;
-            wattroff(m_pWin, COLOR_PAIR(colornum(fg, bg)));
-            waddch(m_pWin, ' ');
-            c++;
-        }
-    }
-    r++;
-
-    wattroff(m_pWin, A_BOLD);
-
-    while(getch() == -1)
-    {
-        sleep(1);
-    }
-#endif
-
     char msg[1024];
 
-    sprintf(msg,
+    snprintf(msg, sizeof(msg),
         "%s\n"
         "\n"
         "Network Sniffer\n"
-        "Version " VERSION "\n"
+        "Version %s\n"
         "Config: %s\n"
         "Rows: %02u Cols: %02u\n"
         "\n"
@@ -231,6 +212,7 @@ void Pages::ShowSplash(void)
         "\n"
         "MIT License. See LICENSE file for full license text.\n",
         g_shark,
+        VERSION,
         m_data.GetConfigFilePath().c_str(),
         m_pageRows,
         m_pageCols);
@@ -238,15 +220,18 @@ void Pages::ShowSplash(void)
     uint32_t row = 0;
     uint32_t col = 0;
 
-    SetThemeColor(THEME_COLOR_NORMAL_FG, THEME_COLOR_PRIMARY_BG);
+    SetThemeColor(THEME_COLOR_HEADER_FG, THEME_COLOR_PRIMARY_BG);
 
     for (uint32_t i = 0; i < strlen(msg); i++)
     {
-
         switch (msg[i])
         {
         default:
-            mvwaddch(m_pWin, row, col++, msg[i]);
+            if ((row < m_pageRows) && (col < m_pageCols))
+            {
+                mvwaddch(m_pWin, row, col, msg[i]);
+            }
+            col++;
             break;
         case '\n':
             row++;
@@ -255,51 +240,37 @@ void Pages::ShowSplash(void)
         }
     }
 
-    col = 0;
-    row++;
-
-    wmove(m_pWin, row, col);
-
-    for (int bg = 0; bg < 8; bg++)
-    {
-        wmove(m_pWin, row, col);
-
-        wattroff(m_pWin, A_BOLD);
-        for (int fg = 0; fg < 8; fg++)
-        {
-            wattron(m_pWin, COLOR_PAIR(colornum(fg, bg)));
-            wprintw(m_pWin, " %02d ", colornum(fg, bg));
-            col += 4;
-            wattroff(m_pWin, COLOR_PAIR(colornum(fg, bg)));
-        }
-        wattron(m_pWin, A_BOLD);
-        for (int fg = 0; fg < 8; fg++)
-        {
-            wattron(m_pWin, COLOR_PAIR(colornum(fg, bg)));
-            wprintw(m_pWin, " %02d ", colornum(fg, bg));
-            col += 4;
-            wattroff(m_pWin, COLOR_PAIR(colornum(fg, bg)));
-        }
-
-        row++;
-        col = 0;
-    }
-    row++;
-    wattroff(m_pWin, A_BOLD);
-
     wrefresh(m_pWin);
-    while (wgetch(m_pWin) == -1)
-        ;
+    sleep(1);
 }
 
 #define WIDTH  80
 #define HEIGHT 25
 
+// ncurses assigns the numeric codes for kUP5/kDN5/kHOM5/... dynamically from
+// the terminfo entry (and they differ by build and by terminal). Hard-coded
+// values therefore only work on the machine they were captured on. Bind the
+// escape sequences to our own stable codes instead; define_key() overrides
+// ncurses' built-in mappings, so modified navigation keys work with any TERM.
+static void DefineControlKeys(void)
+{
+    define_key("\033[1;5A", KEY_CTRL_UP);
+    define_key("\033[1;5B", KEY_CTRL_DN);
+    define_key("\033[1;5H", KEY_CTRL_HOME);
+    define_key("\033[1;5F", KEY_CTRL_END);
+    define_key("\033[5;5~", KEY_CTRL_PGUP);
+    define_key("\033[6;5~", KEY_CTRL_PGDN);
+
+    // Older terminals omit the "1;" modifier on modified cursor keys.
+    define_key("\033[5A", KEY_CTRL_UP);
+    define_key("\033[6B", KEY_CTRL_DN);
+}
+
 Pages::Pages(Data &data) : m_data(data)
 {
-    m_pWin = initscr();
+    m_pWin = m_session.Begin();
 
-    if (has_colors())
+    if (ColorsEnabled())
     {
         use_default_colors();
         start_color();
@@ -319,6 +290,8 @@ Pages::Pages(Data &data) : m_data(data)
 
     keypad(m_pWin, TRUE);
     nodelay(m_pWin, TRUE);
+
+    DefineControlKeys();
 
     // Restore normal stdout functionality
     setvbuf(stdout, NULL, _IOLBF, 0);
@@ -635,6 +608,76 @@ bool Pages::OnKeyPress(int ch)
     return retval;
 }
 
+static bool IsEscapeKeyComplete(const int *keySeq, int seqCnt)
+{
+    if ((seqCnt <= 0) || (keySeq[0] != ASCII_KEY_ESC))
+    {
+        return false;
+    }
+    if (seqCnt < 2)
+    {
+        // A lone ESC may just be the first byte of a longer sequence. Keep
+        // reading until a full sequence is recognised (or getch() returns ERR
+        // in nodelay mode); a genuine lone ESC is still dispatched as-is once
+        // input stops.
+        return false;
+    }
+    if (keySeq[1] != ASCII_KEY_LBRACK)
+    {
+        return true;
+    }
+    if (seqCnt == 2)
+    {
+        return false;
+    }
+    if (seqCnt == 3)
+    {
+        const int key = keySeq[2];
+        return (key == 'A') || (key == 'B') ||
+            (key == 'H') || (key == 'F') || (key == 48) || (key == 46);
+    }
+
+    // Modifier sequences are only complete once the final character arrived.
+    return seqCnt >= 6;
+}
+
+static int EscapeKeyToSpecial(const int *keySeq, int seqCnt)
+{
+    const int key = keySeq[seqCnt - 1];
+
+    if (keySeq[0] != ASCII_KEY_ESC)
+    {
+        return 0;
+    }
+    if (keySeq[1] != ASCII_KEY_LBRACK)
+    {
+        return 0;
+    }
+
+    if ((seqCnt == 3) ||
+        ((seqCnt >= 6) && (keySeq[2] == '1') && (keySeq[3] == ';') &&
+            ((keySeq[4] == '5') || (keySeq[4] == '6'))))
+    {
+        switch (key)
+        {
+        case 'B':
+            return KEY_CTRL_DN;
+        case 'A':
+            return KEY_CTRL_UP;
+        case 'H':
+        case 48:
+            return KEY_CTRL_HOME;
+        case 'F':
+        case 46:
+            return KEY_CTRL_END;
+        default:
+            break;
+        }
+    }
+
+    return 0;
+}
+
 void Pages::GuiThread(void)
 {
     m_refreshPage = true;
@@ -656,62 +699,27 @@ void Pages::GuiThread(void)
         while (ERR != (ch = getch()))
         {
             keySeq[seqCnt++] = ch;
-            // printf("Seq: %u Key: 0x%04x ", seqCnt, ch);
+
             if (seqCnt >= 6)
             {
-                // Check for asci sequence
-                if ((keySeq[0] == ASCII_KEY_ESC) && (keySeq[1] == '[') &&
-                    (keySeq[2] == '1') && (keySeq[3] == ';') &&
-                    (keySeq[4] == '5'))
+                int specialKey = EscapeKeyToSpecial(keySeq, seqCnt);
+                if (specialKey != 0)
                 {
-                    if (keySeq[5] == 'B')
-                    {
-                        keySeq[0] = KEY_CTRL_DN;
-                        seqCnt = 1;
-                    }
-                    else if (keySeq[5] == 'A')
-                    {
-                        keySeq[0] = KEY_CTRL_UP;
-                        seqCnt = 1;
-                    }
-                    else if (keySeq[5] == 48)
-                    {
-                        keySeq[0] = KEY_CTRL_HOME;
-                        seqCnt = 1;
-                    }
-                    else if (keySeq[5] == 46)
-                    {
-                        keySeq[0] = KEY_CTRL_END;
-                        seqCnt = 1;
-                    }
+                    keySeq[0] = specialKey;
+                    seqCnt = 1;
                 }
-
                 break;
             }
-            else if (seqCnt == 3)
+
+            // Only stop once a complete sequence has been consumed, so that
+            // 6-byte modifier sequences (e.g. ESC [ 1 ; 5 A) are reachable.
+            if (IsEscapeKeyComplete(keySeq, seqCnt))
             {
-                if ((keySeq[0] == ASCII_KEY_ESC) && (keySeq[1] == '['))
+                int specialKey = EscapeKeyToSpecial(keySeq, seqCnt);
+                if (specialKey != 0)
                 {
-                    if (keySeq[2] == 'B')
-                    {
-                        keySeq[0] = KEY_CTRL_DN;
-                        seqCnt = 1;
-                    }
-                    else if (keySeq[2] == 'A')
-                    {
-                        keySeq[0] = KEY_CTRL_UP;
-                        seqCnt = 1;
-                    }
-                    else if (keySeq[2] == 48)
-                    {
-                        keySeq[0] = KEY_CTRL_HOME;
-                        seqCnt = 1;
-                    }
-                    else if (keySeq[2] == 46)
-                    {
-                        keySeq[0] = KEY_CTRL_END;
-                        seqCnt = 1;
-                    }
+                    keySeq[0] = specialKey;
+                    seqCnt = 1;
                 }
                 break;
             }
@@ -764,7 +772,7 @@ void Pages::GuiThread(void)
 
         usleep(50000);
     }
-    endwin();
+    m_session.End();
 }
 
 void Pages::ChangePage(uint32_t newpage)

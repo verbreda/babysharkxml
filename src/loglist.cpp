@@ -40,7 +40,7 @@ LogList::~LogList()
 
 void LogList::Clear()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
     for (auto &entry: m_list)
     {
         entry.pkt.clear();
@@ -52,7 +52,7 @@ void LogList::Clear()
 
 void LogList::AddEntry(const PktData & pktData, struct timeval ts)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
     m_list[m_nextIdx].pkt = pktData;
     m_list[m_nextIdx].pktNo = m_nextPktNo;
     m_list[m_nextIdx].ts = ts;
@@ -63,11 +63,12 @@ void LogList::AddEntry(const PktData & pktData, struct timeval ts)
     {
         m_count++;
     }
-
 }
 
 struct LogEntry *LogList::GetItemFromHead(uint32_t idx)
 {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
+
     if (idx >= m_count)
     {
         return NULL;
@@ -93,6 +94,8 @@ struct LogEntry *LogList::GetItemFromHead(uint32_t idx)
 
 struct LogEntry *LogList::GetItemFromTail(uint32_t idx)
 {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
+
     if (idx >= m_count)
     {
         return NULL;

@@ -58,8 +58,8 @@ void PageHelp::DrawHeaders()
     mvwprintw(m_pWin,
         HEADER_ROW_START,
         COL_1,
-        "Baby Shark Network Sniffer v. " VERSION "        Config: %s",
-        GetData().GetConfigFilePath().c_str());
+        "Baby Shark Network Sniffer v. %s        Config: %s",
+        VERSION, GetData().GetConfigFilePath().c_str());
 }
 
 void PageHelp::DrawData()
