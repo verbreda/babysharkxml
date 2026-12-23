@@ -56,7 +56,9 @@ static void OnTerminationSignal(int signalNumber)
     {
         const unsigned char signalByte =
             static_cast<unsigned char>(signalNumber);
-        (void)write(g_signalPipe[1], &signalByte, sizeof(signalByte));
+        const ssize_t written =
+            write(g_signalPipe[1], &signalByte, sizeof(signalByte));
+        (void)written;
     }
     errno = savedErrno;
 }

@@ -286,9 +286,9 @@ void PageBase::DrawPacketDecodeView(PktData &pkt,
     {
         if (i < pkt.size())
         {
-            mvwprintw(m_pWin, row, col, pkt.key_at(i).c_str());
+            mvwprintw(m_pWin, row, col, "%s", pkt.key_at(i).c_str());
 
-            mvwprintw(m_pWin, row, col + 24, pkt[i].ToString().c_str());
+            mvwprintw(m_pWin, row, col + 24, "%s", pkt[i].ToString().c_str());
 
             i++;
         }
