@@ -37,28 +37,27 @@
 #include "mpls_label.h"
 
 PktDataValue::PktDataValue() :
-    m_pSchemaNode(nullptr),
     m_bitOffset(0),
     m_bitCount(0),
     m_isValid(false)
 {
 }
 
-PktDataValue::PktDataValue(const PktParserCfgField *pSchemaNode) :
-    m_pSchemaNode(pSchemaNode),
+PktDataValue::PktDataValue(const PktFieldSchema &schema) :
+    m_schema(schema),
     m_bitOffset(0),
-    m_bitCount(pSchemaNode ? pSchemaNode->BitCount() : 0),
+    m_bitCount(schema.bitCount),
     m_isValid(false)
 {
 }
 
 PktDataValue::PktDataValue(const PktDataValue &other) = default;
 
-PktDataValue::PktDataValue(const PktParserCfgField *pSchemaNode,
+PktDataValue::PktDataValue(const PktFieldSchema &schema,
     std::shared_ptr<const std::vector<uint8_t>> pBuffer,
     uint32_t bitOffset,
     uint32_t bitCount) :
-    m_pSchemaNode(pSchemaNode),
+    m_schema(schema),
     m_sharedBuffer(std::move(pBuffer)),
     m_bitOffset(bitOffset),
     m_bitCount(bitCount),
@@ -66,13 +65,13 @@ PktDataValue::PktDataValue(const PktParserCfgField *pSchemaNode,
 {
 }
 
-PktDataValue::PktDataValue(const PktParserCfgField *pSchemaNode,
+PktDataValue::PktDataValue(const PktFieldSchema &schema,
     uint32_t valUnsigned) :
-    m_pSchemaNode(pSchemaNode),
+    m_schema(schema),
     m_bitOffset(0),
     m_isValid(true)
 {
-    m_bitCount = pSchemaNode->BitCount();
+    m_bitCount = schema.bitCount;
     m_internalBuffer.assign((m_bitCount + 7) / 8, 0);
 
     for (uint32_t i = 0; i < m_bitCount; i++)
@@ -87,7 +86,7 @@ PktDataValue::PktDataValue(const PktParserCfgField *pSchemaNode,
 
 bool PktDataValue::operator==(const PktDataValue &other) const
 {
-    if (Schema() != other.Schema() || m_bitCount != other.m_bitCount)
+    if (m_schema != other.m_schema || m_bitCount != other.m_bitCount)
     {
         return false;
     }
@@ -486,7 +485,7 @@ std::string PktDataValue::ToString(void) const
 
 int PktDataValue::FromString(std::string str)
 {
-    if (!Schema())
+    if (m_schema.fullName.empty())
     {
         return -1;
     }
@@ -494,7 +493,7 @@ int PktDataValue::FromString(std::string str)
     m_sharedBuffer.reset();
     m_internalBuffer.clear();
     m_bitOffset = 0;
-    m_bitCount = Schema()->BitCount();
+    m_bitCount = Schema().bitCount;
     m_isValid = false;
 
     auto allocateBuffer = [this]()
@@ -515,7 +514,7 @@ int PktDataValue::FromString(std::string str)
 
     try
     {
-    switch (Schema()->DataType())
+    switch (Schema().dataType)
     {
     case DataTypeInteger:
     {
@@ -614,7 +613,7 @@ int PktDataValue::FromString(std::string str)
 
     case DataTypeByteArray:
     {
-        if (Schema()->DataFormat() == DataFormatHex)
+        if (Schema().dataFormat == DataFormatHex)
         {
             strRemoveNonHex(str);
         }
@@ -671,7 +670,7 @@ int PktDataValue::FromString(std::string str)
 
 std::ostream &operator<<(std::ostream &os, const PktDataValue &val)
 {
-    if (!val.IsValid() || !val.Schema())
+    if (!val.IsValid() || val.Schema().fullName.empty())
     {
         return os << "<invalid>";
     }
@@ -687,14 +686,14 @@ std::ostream &operator<<(std::ostream &os, const PktDataValue &val)
     DataFormatMplsLabel
     */
 
-    if (val.Schema()->DataFormat() == DataFormatHidden)
+    if (val.Schema().dataFormat == DataFormatHidden)
     {
         return os;
     }
 
-    if (val.Schema()->DataFormat() == DataFormatPtpCorrection)
+    if (val.Schema().dataFormat == DataFormatPtpCorrection)
     {
-        if (val.Schema()->DataType() != DataTypeUnsigned ||
+        if (val.Schema().dataType != DataTypeUnsigned ||
             val.BitCount() != 64)
         {
             return os << "<invalid PTP correction field>";
@@ -735,32 +734,32 @@ std::ostream &operator<<(std::ostream &os, const PktDataValue &val)
         }
         return os << " ns";
     }
-    if (val.Schema()->DataFormat() == DataFormatIgmpV3Records)
+    if (val.Schema().dataFormat == DataFormatIgmpV3Records)
     {
         return os << FormatIgmpV3Records(val);
     }
 
-    switch (val.Schema()->DataType())
+    switch (val.Schema().dataType)
     {
     case DataTypeInteger:
-        if (val.Schema()->DataFormat() == DataFormatDec)
+        if (val.Schema().dataFormat == DataFormatDec)
         {
             os << std::dec << val.ToS32();
         }
         else
         {
-            uint32_t byteWidth = (val.Schema()->BitCount() + 7) / 8;
+            uint32_t byteWidth = (val.Schema().bitCount + 7) / 8;
             os << "0x" << std::setfill('0') << std::setw(byteWidth * 2)
                << std::hex << val.ToS32();
         }
         break;
 
     case DataTypeUnsigned:
-        if (val.Schema()->DataFormat() == DataFormatDec)
+        if (val.Schema().dataFormat == DataFormatDec)
         {
             os << std::dec << val.ToU64();
         }
-        else if (val.Schema()->DataFormat() == DataFormatMplsLabel)
+        else if (val.Schema().dataFormat == DataFormatMplsLabel)
         {
             MplsLabel mplsLabel(val.ToU32());
             os << mplsLabel;

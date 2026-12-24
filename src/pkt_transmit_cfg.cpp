@@ -101,7 +101,8 @@ int PktTransmitCfg::LoadFile(PktParserCfg *pParserCfg, std::string filePath)
 
             std::string fieldNameStr = std::string(pFieldName);
 
-            PktParserCfgNode *pNode = pParserCfg->FindNodeByName(fieldNameStr);
+            const PktParserCfgNode *pNode =
+                pParserCfg->FindNodeByName(fieldNameStr);
             if (pNode == NULL)
             {
                 std::cerr << "Field " << fieldNameStr << " not found"
@@ -126,10 +127,10 @@ int PktTransmitCfg::LoadFile(PktParserCfg *pParserCfg, std::string filePath)
 
             std::string fieldValueStr = std::string(pFieldValue);
 
-            if (PktParserCfgField *pFieldPtr =
-                    dynamic_cast<PktParserCfgField *>(pNode))
+            if (const PktParserCfgField *pFieldPtr =
+                    dynamic_cast<const PktParserCfgField *>(pNode))
             {
-                PktDataValue val(pFieldPtr);
+                PktDataValue val(pFieldPtr->Schema());
                 if (0 != val.FromString(fieldValueStr))
                 {
                     std::cerr << "ERROR: could not parse field value "

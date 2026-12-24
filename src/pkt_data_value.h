@@ -38,7 +38,9 @@
 #include "ipv6_address.h"
 #include "mac_address.h"
 
-#include "pkt_parser_cfg_node.h"
+#define MAC_ADDR_LEN_BITS  (6 * 8)
+#define IPV4_ADDR_LEN_BITS (4 * 8)
+#define IPV6_ADDR_LEN_BITS (128)
 
 enum DataType_t
 {
@@ -67,9 +69,36 @@ enum DataFormat_t
 
 class PktParserCfgField;
 
+// Immutable, self-contained description of the parser field that produced a
+// value. Storing a copy (instead of a pointer into a parser schema graph)
+// lets parsed packets outlive a configuration reload and keeps the schema
+// read-only during parsing.
+struct PktFieldSchema
+{
+    std::string fullName;
+    DataType_t dataType = DataTypeUnknown;
+    DataFormat_t dataFormat = DataFormatUnknown;
+    uint32_t bitCount = 0;
+    bool isHashed = false;
+
+    bool operator==(const PktFieldSchema &other) const
+    {
+        return fullName == other.fullName &&
+            dataType == other.dataType &&
+            dataFormat == other.dataFormat &&
+            bitCount == other.bitCount &&
+            isHashed == other.isHashed;
+    }
+
+    bool operator!=(const PktFieldSchema &other) const
+    {
+        return !(*this == other);
+    }
+};
+
 class PktDataValue
 {
-    const PktParserCfgField *m_pSchemaNode;
+    PktFieldSchema m_schema;
     std::shared_ptr<const std::vector<uint8_t>> m_sharedBuffer;
     std::vector<uint8_t> m_internalBuffer;
     uint32_t m_bitOffset;
@@ -81,16 +110,16 @@ class PktDataValue
 
   public:
     PktDataValue();
-    explicit PktDataValue(const PktParserCfgField *pSchemaNode);
+    explicit PktDataValue(const PktFieldSchema &schema);
 
     PktDataValue(const PktDataValue & other);
 
-    PktDataValue(const PktParserCfgField *pSchemaNode,
+    PktDataValue(const PktFieldSchema &schema,
         std::shared_ptr<const std::vector<uint8_t>> pBuffer,
         uint32_t bitOffset,
         uint32_t bitCount);
 
-    PktDataValue(const PktParserCfgField *pSchemaNode, uint32_t valUnsigned);
+    PktDataValue(const PktFieldSchema &schema, uint32_t valUnsigned);
 
     const uint8_t *GetBuffer() const
     {
@@ -109,9 +138,9 @@ class PktDataValue
         return m_sharedBuffer ? m_sharedBuffer->size() : m_internalBuffer.size();
     }
 
-    const PktParserCfgField *Schema(void) const
+    const PktFieldSchema &Schema(void) const
     {
-        return m_pSchemaNode;
+        return m_schema;
     }
 
     bool operator==(const PktDataValue &) const;

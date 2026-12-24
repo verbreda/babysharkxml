@@ -37,10 +37,11 @@ class Themes
   public:
     Themes();
 
-    uint32_t NameToIndex(const std::string &name);
+    uint32_t NameToIndex(const std::string &name) const;
     Theme &GetByIndex(uint32_t idx);
+    const Theme &GetByIndex(uint32_t idx) const;
     Theme &GetByName(const std::string &name);
-    uint32_t GetCount();
+    uint32_t GetCount() const;
 
     void AddOrReplace(Theme theme);
 };

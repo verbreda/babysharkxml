@@ -38,20 +38,6 @@ PktParserCfg::PktParserCfg()
     Clear();
 }
 
-PktParserCfgNode *PktParserCfg::Start(void)
-{
-    ResetIndices();
-    return m_pStartNode;
-}
-
-void PktParserCfg::ResetIndices(void)
-{
-    for (auto it: m_allNodes)
-    {
-        it->ResetIndex();
-    }
-}
-
 void PktParserCfg::SetStart(PktParserCfgNode *pStartNode)
 {
     m_pStartNode = pStartNode;
@@ -490,7 +476,7 @@ int PktParserCfg::ProcessConfig(void)
             else if (pFieldPtr->NextString() != "")
             {
                 PktParserCfgNode *pNextNode =
-                    FindNodeByName(pFieldPtr->NextString());
+                    FindMutableNodeByName(pFieldPtr->NextString());
                 if (pNextNode)
                 {
                     pFieldPtr->SetNext(pNextNode);
@@ -517,7 +503,7 @@ int PktParserCfg::ProcessConfig(void)
             {
                 // Make sure the node exists
                 PktParserCfgNode *pLengthNode =
-                    FindNodeByName(pFieldPtr->LengthString());
+                    FindMutableNodeByName(pFieldPtr->LengthString());
                 if (!pLengthNode)
                 {
                     std::cerr << "ERROR could not find length node named "
@@ -549,7 +535,7 @@ int PktParserCfg::ProcessConfig(void)
             else if (pDecisionPtr->TrueNextStr() != "")
             {
                 PktParserCfgNode *pTrueNextNode =
-                    FindNodeByName(pDecisionPtr->TrueNextStr());
+                    FindMutableNodeByName(pDecisionPtr->TrueNextStr());
                 if (pTrueNextNode)
                 {
                     pDecisionPtr->SetTrueNext(pTrueNextNode);
@@ -579,7 +565,7 @@ int PktParserCfg::ProcessConfig(void)
             else if (pDecisionPtr->FalseNextStr() != "")
             {
                 PktParserCfgNode *pFalseNextNode =
-                    FindNodeByName(pDecisionPtr->FalseNextStr());
+                    FindMutableNodeByName(pDecisionPtr->FalseNextStr());
                 if (pFalseNextNode)
                 {
                     pDecisionPtr->SetFalseNext(pFalseNextNode);
@@ -605,7 +591,9 @@ int PktParserCfg::ProcessConfig(void)
             if (pDecisionPtr->CompareFieldStr() != "")
             {
                 PktParserCfgField *pFieldPtr =
-                    FindFieldByName(pDecisionPtr->CompareFieldStr());
+                    dynamic_cast<PktParserCfgField *>(
+                        FindMutableNodeByName(
+                            pDecisionPtr->CompareFieldStr()));
                 if (!pFieldPtr)
                 {
                     std::cerr << "ERROR could not find decision compare field "
@@ -614,7 +602,7 @@ int PktParserCfg::ProcessConfig(void)
                     return -1;
                 }
 
-                PktDataValue compareValue(pFieldPtr);
+                PktDataValue compareValue(pFieldPtr->Schema());
 
                 if (0 !=
                     compareValue.FromString(pDecisionPtr->CompareValueStr()))
@@ -637,7 +625,7 @@ int PktParserCfg::ProcessConfig(void)
         }
     }
 
-    m_pStartNode = FindNodeByName("eth.dst-mac");
+    m_pStartNode = FindMutableNodeByName("eth.dst-mac");
     if (m_pStartNode == nullptr)
     {
         std::cerr << "ERROR: parser config has no eth.dst-mac start field"
@@ -648,12 +636,33 @@ int PktParserCfg::ProcessConfig(void)
     return 0;
 }
 
-PktParserCfgField *PktParserCfg::FindFieldByName(const std::string &name)
+PktParserCfgNode *PktParserCfg::FindMutableNodeByName(
+    const std::string &name)
 {
     for (PktParserCfgNode *pNode: m_allNodes)
     {
-        if (PktParserCfgField *pField =
-                dynamic_cast<PktParserCfgField *>(pNode))
+        std::string cmp1 = name;
+        std::string cmp2 = pNode->FullName();
+
+        removeSubscripts(cmp1);
+        removeSubscripts(cmp2);
+
+        if (cmp1 == cmp2)
+        {
+            return pNode;
+        }
+    }
+
+    return NULL;
+}
+
+const PktParserCfgField *PktParserCfg::FindFieldByName(
+    const std::string &name) const
+{
+    for (const PktParserCfgNode *pNode: m_allNodes)
+    {
+        if (const PktParserCfgField *pField =
+                dynamic_cast<const PktParserCfgField *>(pNode))
         {
             std::string cmp1 = name;
             std::string cmp2 = pField->FullName();
@@ -671,9 +680,10 @@ PktParserCfgField *PktParserCfg::FindFieldByName(const std::string &name)
     return NULL;
 }
 
-PktParserCfgNode *PktParserCfg::FindNodeByName(const std::string &name)
+const PktParserCfgNode *PktParserCfg::FindNodeByName(
+    const std::string &name) const
 {
-    for (PktParserCfgNode *pNode: m_allNodes)
+    for (const PktParserCfgNode *pNode: m_allNodes)
     {
         std::string cmp1 = name;
         std::string cmp2 = pNode->FullName();
@@ -688,6 +698,20 @@ PktParserCfgNode *PktParserCfg::FindNodeByName(const std::string &name)
     }
 
     return NULL;
+}
+
+std::vector<std::string> PktParserCfg::FieldNames() const
+{
+    std::vector<std::string> names;
+    for (const PktParserCfgNode *pNode: m_allNodes)
+    {
+        if (const auto *pField =
+                dynamic_cast<const PktParserCfgField *>(pNode))
+        {
+            names.push_back(pField->FullName());
+        }
+    }
+    return names;
 }
 
 void PktParserCfg::Clear(void)

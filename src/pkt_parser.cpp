@@ -27,7 +27,7 @@
 #include <iostream>
 #include <limits>
 
-std::unique_ptr<PktData> PktParser::ParsePkt(PktParserCfg *pParserCfg,
+std::unique_ptr<PktData> PktParser::ParsePkt(const PktParserCfg *pParserCfg,
     uint32_t srcPortIdx,
     const uint8_t *pPacket,
     uint32_t packetLen)
@@ -153,7 +153,7 @@ std::unique_ptr<PktData> PktParser::ParsePkt(PktParserCfg *pParserCfg,
                 return nullptr;
             }
 
-            PktDataValue value(pField,
+            PktDataValue value(pField->Schema(),
                 pPktData->RawPktShared(),
                 static_cast<uint32_t>(totalBitOffset),
                 lengthBits);

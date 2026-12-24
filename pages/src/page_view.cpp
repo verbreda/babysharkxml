@@ -53,7 +53,7 @@ void PageView::Resize(uint32_t rows, uint32_t cols)
 
 void PageView::DrawHeaders()
 {
-    ConfigData cfg = GetConfig();
+    const ConfigData &cfg = GetConfig();
 
     uint32_t row = HEADER_ROW_START;
 
@@ -189,7 +189,7 @@ std::string PageView::GetEntryAsString(uint32_t entryIdx, std::string fieldName)
 
 void PageView::DrawEntry(uint32_t entryIdx, uint32_t row)
 {
-    ConfigData cfg = GetConfig();
+    const ConfigData &cfg = GetConfig();
 
     if (entryIdx >= STREAM_MAX_COUNT)
     {

@@ -1,9 +1,15 @@
 Architecture improvements to consider
 ======================================
 
-1. [ ] Make parser schemas immutable and move array/index state into a per-packet
+1. [x] Make parser schemas immutable and move array/index state into a per-packet
     context. This would remove the global parser mutex and allow interfaces to
     parse concurrently.
+    FIXED: traversal indices moved into PktParseContext (per BuildPacket call),
+    PktDataValue now stores an immutable PktFieldSchema value snapshot instead
+    of a parser node pointer, parse/build/lookup APIs take const schemas, and
+    Data publishes an atomic shared_ptr<const PktParserCfg> so capture threads
+    parse concurrently with no global parser mutex. Added step cap and missing
+    compare-field handling to PktBuilder.
 
 2. [ ] Separate packet capture, parsing, flow aggregation, and UI delivery. Use a
     bounded queue between capture and parsing so backpressure and packet drops
@@ -15,9 +21,13 @@ Architecture improvements to consider
 4. [ ] Represent protocol lengths declaratively. Replace IPv4/UDP-specific length
     special cases with schema-defined units and adjustments.
 
-5. [ ] Make the entire configuration reload atomic, including table layouts and UI
+5. [x] Make the entire configuration reload atomic, including table layouts and UI
     pages. Parser and transmit configurations are staged now, but active table
     pages are not rebuilt on reload.
+    FIXED: Data::LoadConfig() stages parser, table, and theme/appearance config
+    candidates, validates view data fields, then swaps parser and ConfigData
+    together; Pages::BuildPages() rebuilds all UI pages from the new tables on
+    reload while preserving the current page by title.
 
 6. [ ] Expand automated checks with ThreadSanitizer coverage, property-based or
     fuzz testing for parser configurations and packet bytes, and tests for
@@ -82,25 +92,22 @@ BUGS / CORRECTNESS
    Validate all attributes at load time, initialize every TableFieldDef
    member to ColorDefault, and add malformed/single-field XML tests.
 
-3. [ ] view_l2.xml references a non-existent PCP field. (MEDIUM)
-   babyshark_cfgs/view_l2.xml:31 uses data="eth.ctag.pcp"; the parser field
-   defined in format_ethernet.xml:36 is eth.ctag-pcp. The L2 PCP column is
-   always blank. Add a config validation check that every view data field
-   (or regex) matches at least one loaded parser field or stats field.
+3. [x] view_l2.xml references a non-existent PCP field. (MEDIUM)
+   FIXED: changed data="eth.ctag.pcp" to data="eth.ctag-pcp" in
+   configs/view_l2.xml; added ConfigData::ValidateViewFields() called by
+   Data::LoadConfig() to verify every view data field/regex matches a loaded
+   parser, stats, or built-in field, and narrowed regex detection so dotted
+   field typos are not treated as patterns. Added validation tests.
+   configs/view_l2.xml:31; src/config.cpp; src/data.cpp; src/pkt_data.cpp.
 
-4. [ ] PageLog hex-view row count truncates partial rows. (MEDIUM)
-   pages/src/page_log.cpp:194 uses RawPktLengthB() / 16. For a 60-byte frame
-   this is 3, but the hex view has 4 rows (PageRaw already uses the ceil
-   formula at page_raw.cpp:188). CtrlEnd/CtrlPageDown therefore cannot reach
-   the last partial row and the scroll bounds are wrong. Use (len + 15) / 16
-   or a shared HexViewRowCount() helper.
+4. [x] PageLog hex-view row count truncates partial rows. (MEDIUM)
+   FIXED: added shared HexViewRowCount() in pages/src/draw_common.h and used
+   it in both PageLog and PageRaw so partial final rows are included in scroll
+   bounds. pages/src/page_log.cpp:198, pages/src/page_raw.cpp:188.
 
-5. [ ] PageRaw's IF column is always empty. (MEDIUM)
-   pages/src/page_raw.cpp:162 calls pPkt->StringAt("src-port-idx"), but
-   src-port-idx is not a parser field; PktData has no such key. PageView
-   special-cases src-port-idx by returning pItem->LastPktData()->SrcPort()
-   (page_view.cpp:175-178). Apply the same special case in PageRaw (or store
-   the source port as a PktData field).
+5. [x] PageRaw's IF column is always empty. (MEDIUM)
+   FIXED: PageRaw now prints pPkt->SrcPort() in the IF column, matching
+   PageView's src-port-idx special case. pages/src/page_raw.cpp:162.
 
 6. [ ] Malformed regex in view config can terminate the UI; regexes are
        recompiled for every cell/frame. (MEDIUM)
@@ -268,17 +275,17 @@ CONFIG / PACKAGING / BUILD
 19. [x] Installed binary has no XML configs to load. (HIGH)
     FIXED: install parser/view XMLs to /usr/share/babysharkxml/configs,
     install LICENSE/README to /usr/share/doc/babysharkxml, search only
-    existing /usr/share/babysharkxml/configs and ./babyshark_cfgs directories
+    existing /usr/share/babysharkxml/configs and ./configs directories
     without creating directories, delete tx_*.xml, and add a Debian package
     smoke test (scripts/verify_deb.sh).
     src/data.cpp:77-94; CMakeLists.txt:93-97,100-120; README.md/INSTALL.
     Data searches /usr/local/share/babyshark and
-    $CWD/babyshark_cfgs, and tries to create those directories at startup.
+    $CWD/configs, and tries to create those directories at startup.
     The CMake install rules and Debian package install only
-    /usr/sbin/babysharkxml; babyshark_cfgs/*.xml are never installed, and the
+    /usr/sbin/babysharkxml; configs/*.xml are never installed, and the
     package is named babysharkxml while the search path says babyshark.
     Running the installed .deb from another working directory finds no
-    format/table configs and cannot parse packets. Install babyshark_cfgs
+    format/table configs and cannot parse packets. Install configs
     (and license/README if appropriate) to a proper share directory, use a
     matching name (e.g. /usr/share/babysharkxml), avoid mkdir in CWD/root
     paths, and add an installed-package smoke test.
@@ -292,14 +299,11 @@ CONFIG / PACKAGING / BUILD
     Either persist the user-editable settings or make the UI/doc wording
     explicit about what S saves; use owning storage for TableConfig.
 
-21. [ ] Configuration reload table handling is incomplete. (MEDIUM)
-    src/data.cpp:541-583. Relates to architecture item 5 above.
-    m_loadedTableFiles skips files already loaded, so editing view_l2.xml and
-    pressing L does not reload it; newly added table files are appended to
-    Config.Tables while existing PageView objects still point at old
-    TableConfig objects and no pages are created. A failure during table
-    loading can leave Config.Tables partially updated. Clear/rebuild tables
-    atomically with the parser/transmit swap and rebuild/update UI pages.
+21. [x] Configuration reload table handling is incomplete. (MEDIUM)
+    FIXED: removed m_loadedTableFiles; ConfigData owns its tables via
+    unique_ptr and is swapped atomically with the staged parser config after
+    all files are loaded and validated. Pages::BuildPages() rebuilds every
+    page on reload. Added reload regression test in tests/packet_tests.cpp.
 
 22. [x] CMake/package version and warning flags are inconsistent. (LOW/MEDIUM)
     FIXED: BABYSHARK_VERSION (default 1.0, numeric with optional leading v)
@@ -353,7 +357,7 @@ DOCUMENTATION / CONFIG FORMAT
     reference/sample.
 
 25. [ ] format_igmp.xml is not well-formed XML as a whole. (LOW)
-    babyshark_cfgs/format_igmp.xml:1-12 contains three top-level <format>
+    configs/format_igmp.xml:1-12 contains three top-level <format>
     elements. tinyxml2 accepts this and the parser loops siblings, but other
     XML editors/validators reject it. Split the formats into separate files
     or support a single wrapper root element in PktParserCfg::LoadFile().

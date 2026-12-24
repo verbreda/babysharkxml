@@ -1,4 +1,5 @@
 #include "config.h"
+#include "data.h"
 #include "ipv6_address.h"
 #include "pkt_builder.h"
 #include "pkt_data.h"
@@ -26,13 +27,13 @@ static void Check(bool condition, const std::string &message)
 }
 
 static void AddFieldValue(PktData &data,
-    PktParserCfg &parser,
+    const PktParserCfg &parser,
     const std::string &name,
     const std::string &value)
 {
-    PktParserCfgField *field = parser.FindFieldByName(name);
+    const PktParserCfgField *field = parser.FindFieldByName(name);
     Check(field != nullptr, "missing field in test parser: " + name);
-    PktDataValue dataValue(field);
+    PktDataValue dataValue(field->Schema());
     Check(dataValue.FromString(value) == 0,
         "failed to encode field in test packet: " + name);
     data.insert(dataValue);
@@ -84,6 +85,16 @@ int main()
                     "l2-1588-v2.correction-field")->DataFormat() ==
                     DataFormatPtpCorrection,
             "PTP correction field format was not loaded from XML");
+
+        ConfigData builtinViews;
+        for (const auto &file: builtinFiles)
+        {
+            Check(builtinViews.LoadTablesFromXmlFile(file.string()) ==
+                        STATUS_OK,
+                "checked-in view config failed to load: " + file.string());
+        }
+        Check(builtinViews.ValidateViewFields(&builtinParser) == STATUS_OK,
+            "checked-in view configs reference an unknown data field");
 
         // Decode an IGMPv3 report with one source and one 32-bit word of
         // auxiliary data. Aux Data Len is specified in words, not bytes.
@@ -153,7 +164,7 @@ int main()
             false,
             64,
             "DONE");
-        PktDataValue wideValue(&wideField);
+        PktDataValue wideValue(wideField.Schema());
         Check(wideValue.FromString("18446744073709551615") == 0,
             "64-bit unsigned value failed to parse");
         Check(wideValue.ToU64() == std::numeric_limits<uint64_t>::max(),
@@ -168,7 +179,7 @@ int main()
             false,
             8,
             "DONE");
-        PktDataValue signedValue(&signedField);
+        PktDataValue signedValue(signedField.Schema());
         Check(signedValue.FromString("-12") == 0 &&
                 signedValue.ToS32() == -12,
             "signed field did not preserve two's-complement values");
@@ -180,7 +191,7 @@ int main()
             false,
             64,
             "DONE");
-        PktDataValue correctionValue(&correctionField);
+        PktDataValue correctionValue(correctionField.Schema());
         Check(correctionValue.FromString("98304") == 0 &&
                 correctionValue.ToString() == "1.5 ns",
             "positive PTP correction field was not decoded as signed 48.16");
@@ -370,10 +381,6 @@ int main()
                     tableCfg.Tables[0]->at(0).recordRow1.bgColor ==
                         ColorDefault,
                 "single-field table column did not load with default colors");
-            for (TableConfig *pTable: tableCfg.Tables)
-            {
-                delete pTable;
-            }
 
             {
                 std::ofstream tableConfig(tableConfigPath);
@@ -392,6 +399,54 @@ int main()
                         STATUS_ERROR &&
                     badTableCfg.Tables.empty(),
                 "table with missing name was accepted");
+
+            // View data fields must resolve to parser/stats/built-in fields.
+            {
+                std::ofstream tableConfig(tableConfigPath);
+                tableConfig << R"XML(
+<tables>
+  <table name="L2">
+    <column width="10">
+      <field label="PCP" data="eth.ctag.pcp" />
+    </column>
+  </table>
+</tables>
+)XML";
+            }
+            ConfigData invalidViewCfg;
+            Check(invalidViewCfg.LoadTablesFromXmlFile(
+                      tableConfigPath.string()) == STATUS_OK &&
+                    invalidViewCfg.ValidateViewFields(&builtinParser) ==
+                        STATUS_ERROR,
+                "view referencing a non-existent parser field was accepted");
+
+            {
+                std::ofstream tableConfig(tableConfigPath);
+                tableConfig << R"XML(
+<tables>
+  <table name="L2">
+    <column width="10">
+      <field label="PCP" data="eth.ctag-pcp" />
+    </column>
+    <column width="10">
+      <field label="Port" data=".*\.src-port" />
+    </column>
+    <column width="10">
+      <field label="Bad" data="[unclosed" />
+    </column>
+  </table>
+</tables>
+)XML";
+            }
+            ConfigData regexViewCfg;
+            Check(regexViewCfg.LoadTablesFromXmlFile(
+                      tableConfigPath.string()) == STATUS_OK &&
+                    regexViewCfg.ValidateViewFields(&builtinParser) ==
+                        STATUS_ERROR,
+                "malformed regex in view config was accepted");
+            regexViewCfg.Tables[0]->at(2).recordRow1.dataField = "stats.packet-count";
+            Check(regexViewCfg.ValidateViewFields(&builtinParser) == STATUS_OK,
+                "valid parser/stats/regex view fields were rejected");
         }
 
         // Parser config validation must reject fixed types with the wrong
@@ -420,6 +475,78 @@ int main()
             PktParserCfg wideParser;
             Check(wideParser.LoadFile(configPath.string()) != 0,
                 "unsigned field wider than 64 bits was accepted");
+        }
+
+        // Full config reload must stage parser, table, and UI settings
+        // together: a failed reload leaves live config untouched, and a
+        // successful reload replaces removed/edited tables.
+        {
+            const auto reloadDir = std::filesystem::temp_directory_path() /
+                ("babyshark-reload-test-" + std::to_string(suffix));
+            std::filesystem::create_directories(reloadDir);
+            for (const auto &file: builtinFiles)
+            {
+                std::filesystem::copy_file(file, reloadDir / file.filename());
+            }
+            // An absent user appearance file must not prevent parser/view
+            // definitions from loading.
+            const auto userCfg = reloadDir / "babyshark.xml";
+            Data data(userCfg.string());
+            data.ConfigDirs.clear();
+            data.ConfigDirs.push_back(reloadDir.string());
+            Check(data.LoadConfig() == STATUS_OK &&
+                    data.Config.Tables.size() == 2 &&
+                    data.GetParserCfg()->FindFieldByName("eth.src-mac") !=
+                        nullptr,
+                "initial load/reload did not load parser and both view tables");
+            const void *pOldParser = data.GetParserCfg().get();
+            const TableConfig *pOldL2 = data.Config.Tables[0].get();
+
+            {
+                std::ofstream viewL2(reloadDir / "view_l2.xml");
+                viewL2 << R"XML(
+<tables>
+  <table name="L2">
+    <column width="6">
+      <field label="PCP" data="eth.ctag.pcp" />
+    </column>
+  </table>
+</tables>
+)XML";
+            }
+            Check(data.LoadConfig() == STATUS_ERROR &&
+                    data.Config.Tables.size() == 2 &&
+                    data.Config.Tables[0].get() == pOldL2 &&
+                    data.GetParserCfg().get() == pOldParser,
+                "failed reload modified live configuration");
+
+            {
+                std::ofstream viewL2(reloadDir / "view_l2.xml");
+                viewL2 << R"XML(
+<tables>
+  <table name="L2 Reloaded">
+    <column width="6">
+      <field label="PCP" data="eth.ctag-pcp" />
+    </column>
+  </table>
+</tables>
+)XML";
+            }
+            std::filesystem::remove(reloadDir / "view_l3.xml");
+            Check(data.LoadConfig() == STATUS_OK &&
+                    data.Config.Tables.size() == 1 &&
+                    data.Config.Tables[0]->GetName() == "L2 Reloaded" &&
+                    data.GetParserCfg().get() != pOldParser,
+                "successful reload did not replace all table layouts");
+
+            {
+                std::ofstream out(userCfg);
+                out << "<appearance selectedTheme=\"midnightcommander\"/>\n";
+            }
+            Check(data.LoadConfig() == STATUS_OK &&
+                    data.Config.GetSelectedThemeName() == "midnightcommander",
+                "user appearance file was not loaded on reload");
+            std::filesystem::remove_all(reloadDir);
         }
 
         std::filesystem::remove(configPath);

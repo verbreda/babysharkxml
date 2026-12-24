@@ -79,13 +79,14 @@ static bool HasDataForNode(const PktData *pData, const PktParserCfgNode *pNode)
     return false;
 }
 
-void AutoFill(PktParserCfg *pParser, PktData *pData)
+void AutoFill(const PktParserCfg *pParser, PktData *pData)
 {
     if ((pData->count("udp.length") == 0) && (pData->count("udp.payload") > 0))
     {
         PktDataValue udpPayloadVal = pData->at("udp.payload");
 
-        PktParserCfgField *pField = pParser->FindFieldByName("udp.length");
+        const PktParserCfgField *pField =
+            pParser->FindFieldByName("udp.length");
         if (pField == NULL)
         {
             std::cerr << "ERROR: could not find udp.length field in parser cfg"
@@ -94,7 +95,7 @@ void AutoFill(PktParserCfg *pParser, PktData *pData)
         }
 
         uint32_t udpPayloadSizeB = udpPayloadVal.BitCount() / 8;
-        PktDataValue udpLengthVal(pField, udpPayloadSizeB + 8);
+        PktDataValue udpLengthVal(pField->Schema(), udpPayloadSizeB + 8);
         pData->insert(udpLengthVal);
     }
 
@@ -103,7 +104,7 @@ void AutoFill(PktParserCfg *pParser, PktData *pData)
     {
         PktDataValue udpLengthVal = pData->at("udp.length");
 
-        PktParserCfgField *pField =
+        const PktParserCfgField *pField =
             pParser->FindFieldByName("ipv4.total-length");
         if (pField == NULL)
         {
@@ -120,7 +121,8 @@ void AutoFill(PktParserCfg *pParser, PktData *pData)
         }
         else
         {
-            const PktParserCfgField *pIhlField = pParser->FindFieldByName("ipv4.ihl");
+            const PktParserCfgField *pIhlField =
+                pParser->FindFieldByName("ipv4.ihl");
             if (pIhlField == NULL)
             {
                 std::cerr
@@ -134,16 +136,18 @@ void AutoFill(PktParserCfg *pParser, PktData *pData)
         uint32_t ipHeaderLengthB = ipIhlVal.ToU32() * 4;
         uint32_t udpLengthB = udpLengthVal.ToU32();
         uint32_t ipTotalLengthB = ipHeaderLengthB + udpLengthB;
-        PktDataValue ipTotalLengthVal(pField, ipTotalLengthB);
+        PktDataValue ipTotalLengthVal(pField->Schema(), ipTotalLengthB);
         pData->insert(ipTotalLengthVal);
     }
 }
 
-PktParserCfgNode *PktBuilder::BuildFormatNode(PktParserCfgNode *pNode)
+const PktParserCfgNode *PktBuilder::BuildFormatNode(
+    const PktParserCfgNode *pNode)
 {
-    PktParserCfgNode *pNextNode = NULL;
+    const PktParserCfgNode *pNextNode = NULL;
 
-    const PktParserCfgFormat *pFormatNode = dynamic_cast<const PktParserCfgFormat *>(pNode);
+    const PktParserCfgFormat *pFormatNode =
+        dynamic_cast<const PktParserCfgFormat *>(pNode);
     if (pFormatNode != NULL)
     {
         std::cout << "Building format " << pFormatNode->Name() << std::endl;
@@ -157,13 +161,15 @@ PktParserCfgNode *PktBuilder::BuildFormatNode(PktParserCfgNode *pNode)
     return pNextNode;
 }
 
-PktParserCfgNode *PktBuilder::BuildDecisionNode(PktParserCfgNode *pNode,
-    PktData *pData)
+const PktParserCfgNode *PktBuilder::BuildDecisionNode(
+    const PktParserCfgNode *pNode,
+    const PktData *pData,
+    PktParseContext &context)
 {
-    PktParserCfgNode *pNextNode = NULL;
+    const PktParserCfgNode *pNextNode = NULL;
 
-    PktParserCfgDecision *pDecisionNode =
-        dynamic_cast<PktParserCfgDecision *>(pNode);
+    const PktParserCfgDecision *pDecisionNode =
+        dynamic_cast<const PktParserCfgDecision *>(pNode);
     if (pDecisionNode != NULL)
     {
         std::cout << "Building decision " << pDecisionNode->Name() << std::endl;
@@ -175,13 +181,20 @@ PktParserCfgNode *PktBuilder::BuildDecisionNode(PktParserCfgNode *pNode,
         }
         else
         {
-            if (pDecisionNode->Index() > 0)
+            const int index = context.NextIndex(pDecisionNode);
+            if (index > 0)
             {
-                cmpName += "[" + std::to_string(pDecisionNode->Index()) + "]";
+                cmpName += "[" + std::to_string(index) + "]";
             }
-            pDecisionNode->NextIndex();
 
-            PktDataValue val = pData->at(cmpName);
+            if (pData->count(cmpName) == 0)
+            {
+                std::cerr << "ERROR: missing compare field " << cmpName
+                          << std::endl;
+                return NULL;
+            }
+
+            const PktDataValue &val = pData->at(cmpName);
 
             if (val == pDecisionNode->CompareValue())
             {
@@ -201,20 +214,23 @@ PktParserCfgNode *PktBuilder::BuildDecisionNode(PktParserCfgNode *pNode,
     return pNextNode;
 }
 
-PktParserCfgNode *PktBuilder::BuildFieldNode(PktParserCfgNode *pNode,
-    PktData *pData)
+const PktParserCfgNode *PktBuilder::BuildFieldNode(
+    const PktParserCfgNode *pNode,
+    const PktData *pData,
+    PktParseContext &context)
 {
-    PktParserCfgNode *pNextNode = NULL;
+    const PktParserCfgNode *pNextNode = NULL;
 
-    PktParserCfgField *pFieldNode = dynamic_cast<PktParserCfgField *>(pNode);
+    const PktParserCfgField *pFieldNode =
+        dynamic_cast<const PktParserCfgField *>(pNode);
     if (pFieldNode != NULL)
     {
         std::string fieldName = pFieldNode->FullName();
-        if (pFieldNode->Index() > 0)
+        const int index = context.NextIndex(pFieldNode);
+        if (index > 0)
         {
-            fieldName += "[" + std::to_string(pFieldNode->Index()) + "]";
+            fieldName += "[" + std::to_string(index) + "]";
         }
-        pFieldNode->NextIndex();
 
         std::cout << "Building field " << fieldName << std::endl;
 
@@ -248,17 +264,32 @@ PktParserCfgNode *PktBuilder::BuildFieldNode(PktParserCfgNode *pNode,
     return pNextNode;
 }
 
-void PktBuilder::BuildPacket(PktParserCfg *pParser, PktData *pData)
+void PktBuilder::BuildPacket(const PktParserCfg *pParser, PktData *pData)
 {
+    if ((pParser == nullptr) || (pData == nullptr))
+    {
+        return;
+    }
+
     m_pktLengthBits = 0;
     std::memset(m_pktBuffer, 0, sizeof(m_pktBuffer));
 
     AutoFill(pParser, pData);
 
-    PktParserCfgNode *pNode = pParser->Start();
+    PktParseContext context;
+    const PktParserCfgNode *pNode = pParser->Start();
+    uint32_t steps = 0;
 
     while (pNode != NULL)
     {
+        if (++steps > 100000)
+        {
+            std::cerr << "ERROR: builder configuration did not terminate"
+                      << std::endl;
+            m_pktLengthBits = 0;
+            return;
+        }
+
         switch (pNode->NodeType())
         {
         case PktParserCfgNodeTypeFormat:
@@ -266,11 +297,11 @@ void PktBuilder::BuildPacket(PktParserCfg *pParser, PktData *pData)
             break;
 
         case PktParserCfgNodeTypeDecision:
-            pNode = BuildDecisionNode(pNode, pData);
+            pNode = BuildDecisionNode(pNode, pData, context);
             break;
 
         case PktParserCfgNodeTypeField:
-            pNode = BuildFieldNode(pNode, pData);
+            pNode = BuildFieldNode(pNode, pData, context);
             break;
 
         default:

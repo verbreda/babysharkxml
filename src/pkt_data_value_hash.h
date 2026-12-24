@@ -37,9 +37,9 @@ template <> struct hash<PktDataValue>
 {
     std::size_t operator()(const PktDataValue &v) const noexcept
     {
-        size_t h = std::hash<uint32_t>{}(v.Schema()->BitCount());
+        size_t h = std::hash<uint32_t>{}(v.Schema().bitCount);
 
-        switch (v.Schema()->DataType())
+        switch (v.Schema().dataType)
         {
         case DataTypeInteger:
             hash_combine(h, v.ToS32());

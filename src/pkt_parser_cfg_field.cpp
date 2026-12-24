@@ -48,6 +48,7 @@ PktParserCfgField::PktParserCfgField(PktParserCfgFormat *pFormat,
     m_lengthBits = lengthBits;
     m_lengthString = "";
     m_nextString = nextString;
+    InitSchema();
 }
 
 PktParserCfgField::PktParserCfgField(PktParserCfgFormat *pFormat,
@@ -72,6 +73,16 @@ PktParserCfgField::PktParserCfgField(PktParserCfgFormat *pFormat,
     m_lengthBits = 0;
     m_lengthString = lengthField;
     m_nextString = nextString;
+    InitSchema();
+}
+
+void PktParserCfgField::InitSchema(void)
+{
+    m_schema.fullName = FullName();
+    m_schema.dataType = m_dataType;
+    m_schema.dataFormat = m_dataFormat;
+    m_schema.bitCount = m_lengthBits;
+    m_schema.isHashed = m_isHashed;
 }
 
 const std::string & PktParserCfgField::NextString(void) const
@@ -102,7 +113,7 @@ uint32_t PktParserCfgField::BitCount(void) const
 
 bool PktParserCfgField::SetDefaultValue(const std::string &defaultValueStr)
 {
-    m_defaultValue = PktDataValue(this);
+    m_defaultValue = PktDataValue(Schema());
     if (0 != m_defaultValue.FromString(defaultValueStr))
     {
         std::cerr << "ERROR: could not parse default value " << defaultValueStr

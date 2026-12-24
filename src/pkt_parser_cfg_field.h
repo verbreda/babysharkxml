@@ -46,6 +46,7 @@ class PktParserCfgField : public PktParserCfgNode
 
     PktParserCfgNode *m_pNextNode;
     PktParserCfgNode *m_pLengthNode;
+    PktFieldSchema m_schema;
 
   public:
     PktParserCfgField(PktParserCfgFormat *pFormat,
@@ -104,8 +105,18 @@ class PktParserCfgField : public PktParserCfgNode
         return m_pLengthNode;
     }
 
+    const PktFieldSchema &Schema(void) const
+    {
+        return m_schema;
+    }
+
     PktParserCfgNode *SetNext(PktParserCfgNode *pNext);
     void SetLengthNode(PktParserCfgNode *pLengthNode);
+
+  private:
+    void InitSchema(void);
+
+  public:
 
     const std::string & LengthString(void) const
     {

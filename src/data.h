@@ -67,8 +67,9 @@ class Data
     bool m_showPortNames;
     bool m_enableMouse;
     std::string m_configFilePath;
-    std::set<std::string> m_loadedTableFiles;
-    std::mutex m_parserMutex;
+    // Immutable schema published atomically on reload so capture threads can
+    // parse concurrently without a global lock.
+    std::atomic<std::shared_ptr<const PktParserCfg>> m_parserCfg;
 
     // Direct library dependency: all pcap/interface work goes through here.
     pcap_iface_mgr::InterfaceManager m_ifaceManager;
@@ -273,9 +274,12 @@ class Data
     PktStats TxStats;
 
     // Configuration objects
-    PktParserCfg ParserCfg;
-
     ConfigData Config;
+
+    std::shared_ptr<const PktParserCfg> GetParserCfg() const
+    {
+        return m_parserCfg.load();
+    }
 
     // Configuration management
     Status_t LoadConfig();

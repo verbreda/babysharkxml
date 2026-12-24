@@ -149,7 +149,7 @@ std::string PktData::StringAt(const std::string &key)
         return FieldAt(key).ToString();
     }
 
-    if (key.find_first_of(".*+?^$[](){}|\\") != std::string::npos)
+    if (key.find_first_of("*+?^$[](){}|\\") != std::string::npos)
     {
         // try regex
         std::regex pattern(key, std::regex::ECMAScript);
@@ -170,7 +170,7 @@ void PktData::insert(PktDataValue pktDataVal)
 {
     uint32_t keyMatchCount = 0;
 
-    std::string key = pktDataVal.Schema()->FullName();
+    std::string key = pktDataVal.Schema().fullName;
 
     for (auto &pair: *this)
     {
@@ -188,7 +188,7 @@ void PktData::insert(PktDataValue pktDataVal)
 
     PktDataMap::insert(std::pair<std::string, PktDataValue>(key, pktDataVal));
 
-    if (!pktDataVal.Schema()->IsHashed())
+    if (!pktDataVal.Schema().isHashed)
     {
         return;
     }

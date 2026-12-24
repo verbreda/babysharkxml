@@ -26,6 +26,7 @@
 #define PKT_BUILDER_H_
 
 #include "common.h"
+#include "pkt_parse_context.h"
 #include <ostream>
 #include <vector>
 
@@ -40,7 +41,7 @@ class PktBuilder
 
   public:
     PktBuilder();
-    void BuildPacket(PktParserCfg *pParser, PktData *pData);
+    void BuildPacket(const PktParserCfg *pParser, PktData *pData);
     uint32_t PacketLengthBytes() const
     {
         return (m_pktLengthBits + 7) / 8;
@@ -55,10 +56,16 @@ class PktBuilder
         const PktBuilder &pktBuilder);
 
   private:
-    static PktParserCfgNode *BuildFormatNode(PktParserCfgNode *pNode);
-    static PktParserCfgNode *BuildDecisionNode(PktParserCfgNode *pNode,
-        PktData *pData);
-    PktParserCfgNode *BuildFieldNode(PktParserCfgNode *pNode, PktData *pData);
+    static const PktParserCfgNode *BuildFormatNode(
+        const PktParserCfgNode *pNode);
+    static const PktParserCfgNode *BuildDecisionNode(
+        const PktParserCfgNode *pNode,
+        const PktData *pData,
+        PktParseContext &context);
+    const PktParserCfgNode *BuildFieldNode(
+        const PktParserCfgNode *pNode,
+        const PktData *pData,
+        PktParseContext &context);
 };
 
 #endif // PKT_BUILDER_H_

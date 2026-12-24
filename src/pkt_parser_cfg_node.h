@@ -27,10 +27,6 @@
 
 #include <string>
 
-#define MAC_ADDR_LEN_BITS  (6 * 8)
-#define IPV4_ADDR_LEN_BITS (4 * 8)
-#define IPV6_ADDR_LEN_BITS (128)
-
 enum PktParserCfgNodeType
 {
     PktParserCfgNodeTypeFormat,
@@ -46,7 +42,6 @@ class PktParserCfgNode
 
     std::string m_name;
     bool m_isArray;
-    int m_index;
 
   public:
     PktParserCfgNode(PktParserCfgNode *pParent,
@@ -69,21 +64,6 @@ class PktParserCfgNode
     bool IsArray(void) const
     {
         return m_isArray;
-    }
-
-    void ResetIndex(void)
-    {
-        m_index = 0;
-    }
-
-    int Index(void) const
-    {
-        return m_index;
-    }
-
-    void NextIndex(void)
-    {
-        m_index++;
     }
 };
 

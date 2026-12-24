@@ -51,9 +51,11 @@ class PktParserCfg
     void Clear(void);
     void Swap(PktParserCfg &other) noexcept;
 
-    PktParserCfgNode *Start(void);
+    const PktParserCfgNode *Start(void) const
+    {
+        return m_pStartNode;
+    }
     void SetStart(PktParserCfgNode *pStartNode);
-    void ResetIndices(void);
 
   private:
     PktParserCfgFormat *ParseFormat(XMLElement *pFormatNode);
@@ -61,10 +63,12 @@ class PktParserCfg
         XMLElement *pFieldNode);
     static PktParserCfgDecision *ParseDecision(PktParserCfgFormat *pFormat,
         XMLElement *pDecisionNode);
+    PktParserCfgNode *FindMutableNodeByName(const std::string &name);
 
   public:
-    PktParserCfgNode *FindNodeByName(const std::string &name);
-    PktParserCfgField *FindFieldByName(const std::string &name);
+    const PktParserCfgNode *FindNodeByName(const std::string &name) const;
+    const PktParserCfgField *FindFieldByName(const std::string &name) const;
+    std::vector<std::string> FieldNames() const;
 };
 
 #endif

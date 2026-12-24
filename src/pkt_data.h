@@ -33,7 +33,6 @@
 #include "pkt_data_value.h"
 #include <iostream>
 
-class PktParserCfgNode;
 
 typedef std::ordered_hash_map<std::string, PktDataValue> PktDataMap;
 

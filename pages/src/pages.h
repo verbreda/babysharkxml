@@ -73,9 +73,12 @@ class Pages
     uint32_t m_pageIdx;
 
     std::vector<PageBase *> m_pages;
-    PageBase *m_pCurrentPage;
+    PageBase *m_pCurrentPage = nullptr;
 
     bool m_refreshPage;
+    bool m_rebuildPages = false;
+
+    void BuildPages();
 
   public:
     explicit Pages(Data &data);

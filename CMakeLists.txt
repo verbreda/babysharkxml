@@ -86,7 +86,7 @@ if(BUILD_TESTING)
     target_link_libraries(babyshark_packet_tests PRIVATE babysharkcore)
     target_compile_options(babyshark_packet_tests PRIVATE -Wall -Wextra)
     target_compile_definitions(babyshark_packet_tests PRIVATE
-        BABYSHARK_CONFIG_DIR="${CMAKE_SOURCE_DIR}/babyshark_cfgs")
+        BABYSHARK_CONFIG_DIR="${CMAKE_SOURCE_DIR}/configs")
     add_test(NAME packet_regressions COMMAND babyshark_packet_tests)
 
     add_executable(babyshark_signal_tests
@@ -104,7 +104,7 @@ DESTINATION "/usr/sbin"
 CONFIGURATIONS Release Debug)
 
 # Parser and view configuration files used at runtime.
-install(DIRECTORY ${CMAKE_SOURCE_DIR}/babyshark_cfgs/
+install(DIRECTORY ${CMAKE_SOURCE_DIR}/configs/
     DESTINATION "/usr/share/babysharkxml/configs"
     FILES_MATCHING PATTERN "*.xml")
 

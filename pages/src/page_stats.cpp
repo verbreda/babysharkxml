@@ -135,11 +135,13 @@ uint32_t PageStats::GetRowCount(void)
 
 uint32_t PageStats::GetRowsPerEntry(void)
 {
-    return 2;
+    return 1;
 }
 
 std::string PageStats::GetCellStringData(uint32_t entryIdx, uint32_t line, uint32_t col)
 {
+    (void)line;
+    
     if (entryIdx >= GetData().InterfaceCount())
     {
         return "";
@@ -155,59 +157,32 @@ std::string PageStats::GetCellStringData(uint32_t entryIdx, uint32_t line, uint3
     char tmpStr[32];
     const pcap_iface_mgr::PacketStats &sessionStats = pSession->stats();
 
-    if (line == 0)
-    {
-        switch (col)
-        {
-        case COL_IDX_ID:
-            return std::to_string(entryIdx);
-        case COL_IDX_NAME:
-            return info.name;
-        case COL_IDX_DIR:
-            return "RX";
-        case COL_IDX_BYTES:
-            Base10ToSIStr(GetData().IsWireStats() ?
-                sessionStats.total_rx_wire_bytes() :
-                sessionStats.total_rx_bytes(),
-                tmpStr, sizeof(tmpStr));
-            return std::string(tmpStr);
-        case COL_IDX_PKTS:
-            Base10ToSIStr(sessionStats.total_rx_packets(), tmpStr, sizeof(tmpStr));
-            return std::string(tmpStr);
-        case COL_IDX_BW:
-            Base10ToSIStr(sessionStats.rx_bits_per_second(), tmpStr, sizeof(tmpStr));
-            return std::string(tmpStr);
-        case COL_IDX_OVERSIZE:
-            Base10ToSIStr(sessionStats.rx_oversize_packets(), tmpStr, sizeof(tmpStr));
-            return std::string(tmpStr);
-        case COL_IDX_ERRORS:
-            Base10ToSIStr(GetData().ParserRejectedPkts(entryIdx), tmpStr, sizeof(tmpStr));
-            return std::string(tmpStr);
-        default:
-            return "";
-        }
-    }
-
     switch (col)
     {
+    case COL_IDX_ID:
+        return std::to_string(entryIdx);
+    case COL_IDX_NAME:
+        return info.name;
     case COL_IDX_DIR:
-        return "TX";
+        return "RX";
     case COL_IDX_BYTES:
         Base10ToSIStr(GetData().IsWireStats() ?
-            sessionStats.total_tx_wire_bytes() :
-            sessionStats.total_tx_bytes(),
+            sessionStats.total_rx_wire_bytes() :
+            sessionStats.total_rx_bytes(),
             tmpStr, sizeof(tmpStr));
         return std::string(tmpStr);
     case COL_IDX_PKTS:
-        Base10ToSIStr(sessionStats.total_tx_packets(), tmpStr, sizeof(tmpStr));
+        Base10ToSIStr(sessionStats.total_rx_packets(), tmpStr, sizeof(tmpStr));
         return std::string(tmpStr);
     case COL_IDX_BW:
-        Base10ToSIStr(sessionStats.tx_bits_per_second(), tmpStr, sizeof(tmpStr));
+        Base10ToSIStr(sessionStats.rx_bits_per_second(), tmpStr, sizeof(tmpStr));
         return std::string(tmpStr);
     case COL_IDX_OVERSIZE:
+        Base10ToSIStr(sessionStats.rx_oversize_packets(), tmpStr, sizeof(tmpStr));
+        return std::string(tmpStr);
     case COL_IDX_ERRORS:
-    case COL_IDX_ID:
-    case COL_IDX_NAME:
+        Base10ToSIStr(GetData().ParserRejectedPkts(entryIdx), tmpStr, sizeof(tmpStr));
+        return std::string(tmpStr);
     default:
         return "";
     }

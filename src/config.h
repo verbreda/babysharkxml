@@ -27,9 +27,13 @@ SOFTWARE.
 
 #include "common.h"
 #include "themes.h"
+#include <memory>
 #include <string>
 #include <table_cfg.h>
+#include <utility>
 #include <vector>
+
+class PktParserCfg;
 
 class ConfigData
 {
@@ -38,22 +42,43 @@ class ConfigData
 
   public:
     ConfigData();
+    ConfigData(const ConfigData &) = delete;
+    ConfigData &operator=(const ConfigData &) = delete;
+    ConfigData(ConfigData &&) noexcept = default;
+    ConfigData &operator=(ConfigData &&) noexcept = default;
 
     // PktDefs PacketDefs;
 
-    std::vector<TableConfig *> Tables;
+    std::vector<std::unique_ptr<TableConfig>> Tables;
+
+    void Swap(ConfigData &other) noexcept
+    {
+        Tables.swap(other.Tables);
+        std::swap(m_themes, other.m_themes);
+        std::swap(m_selectedThemeIndex, other.m_selectedThemeIndex);
+    }
+
+    void CopyAppearanceFrom(const ConfigData &other)
+    {
+        m_themes = other.m_themes;
+        m_selectedThemeIndex = other.m_selectedThemeIndex;
+    }
 
     Status_t LoadFromXmlFile(const std::string &filePath);
     Status_t SaveToXmlFile(const std::string &filePath);
 
     Status_t LoadTablesFromXmlFile(const std::string &filePath);
 
-    uint8_t GetThemeColor(ThemeColor c)
+    // Verify that every view data field/regex resolves to a loaded parser
+    // field, stats field, or built-in synthetic field.
+    Status_t ValidateViewFields(const PktParserCfg *pParserCfg) const;
+
+    uint8_t GetThemeColor(ThemeColor c) const
     {
         return GetSelectedTheme().colors[c];
     }
 
-    Theme GetSelectedTheme()
+    const Theme &GetSelectedTheme() const
     {
         return m_themes.GetByIndex(m_selectedThemeIndex);
     }
@@ -63,12 +88,17 @@ class ConfigData
         return m_themes;
     }
 
-    std::string GetSelectedThemeName()
+    const Themes &GetThemes() const
+    {
+        return m_themes;
+    }
+
+    std::string GetSelectedThemeName() const
     {
         return GetSelectedTheme().name;
     }
 
-    uint32_t GetSelectedThemeIndex()
+    uint32_t GetSelectedThemeIndex() const
     {
         return m_selectedThemeIndex;
     }

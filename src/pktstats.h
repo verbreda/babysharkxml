@@ -139,6 +139,7 @@ class PktStats
         return m_stats.rx_bits_per_second();
     }
 
+    static bool IsStatsField(const std::string &name);
     std::string GetStatsByName(const std::string &);
 };
 

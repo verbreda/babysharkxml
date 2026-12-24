@@ -137,6 +137,29 @@ void Base10ToSIStr(uint64_t cnt, char *siStr, size_t size)
     }
 }
 
+bool PktStats::IsStatsField(const std::string &str)
+{
+    static const char *const names[] = {
+        "stats.packet-count",
+        "stats.age-ms",
+        "stats.data-bw-bps",
+        "stats.wire-bw-bps",
+        "stats.peak-data-bw-bps",
+        "stats.peak-wire-bw-bps",
+        "stats.data-bytes",
+        "stats.wire-bytes"
+    };
+
+    for (const char *name: names)
+    {
+        if (str == name)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 std::string PktStats::GetStatsByName(const std::string &str)
 {
     std::string result = "";

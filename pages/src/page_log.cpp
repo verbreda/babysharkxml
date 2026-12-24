@@ -195,7 +195,7 @@ void PageLog::DrawData()
     {
         if (GetPacketView() == PacketViewHex)
         {
-            m_pktDataRows = pEntry->pkt.RawPktLengthB() / 16;
+            m_pktDataRows = HexViewRowCount(pEntry->pkt.RawPktLengthB());
         }
         else if (GetPacketView() == PacketViewDecode)
         {

@@ -306,15 +306,30 @@ Pages::Pages(Data &data) : m_data(data)
 
     ShowSplash();
 
+    BuildPages();
+}
+
+void Pages::BuildPages()
+{
+    const std::string currentTitle =
+        (m_pCurrentPage != nullptr) ? m_pCurrentPage->Title() : std::string();
+
+    for (PageBase *pPage: m_pages)
+    {
+        delete pPage;
+    }
+    m_pages.clear();
+    m_pCurrentPage = nullptr;
+
     m_pages.push_back(new PageIfaces(m_pWin, m_pageRows, m_pageCols, m_data));
 
-    for (uint32_t i = 0; i < m_data.Config.Tables.size(); i++)
+    for (const auto &pTableCfg: m_data.Config.Tables)
     {
         m_pages.push_back(new PageView(m_pWin,
             m_pageRows,
             m_pageCols,
             m_data,
-            m_data.Config.Tables[i]));
+            pTableCfg.get()));
     }
 
     m_pages.push_back(new PageRaw(m_pWin, m_pageRows, m_pageCols, m_data));
@@ -324,15 +339,20 @@ Pages::Pages(Data &data) : m_data(data)
     m_pages.push_back(new PageHelp(m_pWin, m_pageRows, m_pageCols, m_data));
 
     m_pageIdx = 0;
-    m_pCurrentPage = m_pages[m_pageIdx];
+    ChangePage(currentTitle);
+    if (m_pCurrentPage == nullptr)
+    {
+        m_pageIdx = 0;
+        m_pCurrentPage = m_pages[m_pageIdx];
+    }
     m_refreshPage = true;
 }
 
 Pages::~Pages()
 {
-    for (uint32_t idx = 0; idx < m_pages.size(); ++idx)
+    for (PageBase *pPage: m_pages)
     {
-        delete m_pages[idx];
+        delete pPage;
     }
 }
 
@@ -568,7 +588,10 @@ bool Pages::OnKeyPress(int ch)
         case 'L':
             if (m_data.LoadConfig() == STATUS_OK)
             {
-                m_pCurrentPage->NoticeMsg("(Re)loaded config from file");
+                // Defer until OnKeyPress returns so the page handling this key
+                // is not destroyed while its method is still on the stack.
+                m_rebuildPages = true;
+                m_refreshPage = true;
             }
             else
             {
@@ -747,6 +770,13 @@ void Pages::GuiThread(void)
                     m_refreshPage = true;
                 }
             }
+        }
+
+        if (m_rebuildPages)
+        {
+            m_rebuildPages = false;
+            BuildPages();
+            m_pCurrentPage->NoticeMsg("(Re)loaded config from file");
         }
 
         if (!m_data.IsPaused())

@@ -68,6 +68,13 @@ SOFTWARE.
 #define MOUSE_SCROLL_UP    (0x10000)
 #define MOUSE_SCROLL_DOWN  (0x200000)
 
+// Number of hex-view rows needed to display a packet (partial row included).
+inline uint32_t HexViewRowCount(uint32_t pktLenB)
+{
+    constexpr uint32_t bytesPerRow = 16;
+    return (pktLenB + bytesPerRow - 1) / bytesPerRow;
+}
+
 // Returns true only when ncurses reports color support and colors have not
 // been disabled with --no-color.
 bool ColorsEnabled();

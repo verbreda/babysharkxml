@@ -158,8 +158,9 @@ void PageRaw::DrawData()
         mvwprintw(m_pWin,
             row,
             COL_START_IF,
-            "%s",
-            pPkt->StringAt("src-port-idx").c_str());
+            "%*u",
+            COL_WIDTH_IF,
+            pPkt->SrcPort());
         mvwprintw(m_pWin,
             row,
             COL_START_DST_MAC,
@@ -185,7 +186,7 @@ void PageRaw::DrawData()
 
         if ((GetPacketView() == PacketViewHex))
         {
-            m_pktDataRows = (pPkt->RawPktLengthB() + 15) / 16;
+            m_pktDataRows = HexViewRowCount(pPkt->RawPktLengthB());
             DrawPacketHexView(*pPkt,
                 PKT_VIEW_START,
                 0,

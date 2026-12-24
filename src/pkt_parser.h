@@ -34,7 +34,7 @@ class PktParser
 {
 
   public:
-    static std::unique_ptr<PktData> ParsePkt(PktParserCfg *pParser,
+    static std::unique_ptr<PktData> ParsePkt(const PktParserCfg *pParser,
         uint32_t srcPortIdx,
         const uint8_t *pRawPkt,
         uint32_t packetLen);

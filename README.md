@@ -101,7 +101,7 @@ At startup the application searches for parser format and view table XML
 files in:
 
 1. `/usr/share/babysharkxml/configs` (installed location)
-2. `./babyshark_cfgs` relative to the current working directory (source tree)
+2. `./configs` relative to the current working directory (source tree)
 
 All `.xml` files found in those directories are loaded. Parser format files
 contain `<format>` elements with `<field>` and `<decision>` children; view

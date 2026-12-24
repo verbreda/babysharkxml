@@ -65,7 +65,8 @@ Data::Data(const std::string &configFilePath) :
     m_isRunning(true),
     m_isPaused(false),
     m_showPortNames(true),
-    m_enableMouse(true)
+    m_enableMouse(true),
+    m_parserCfg(std::make_shared<PktParserCfg>())
 {
     // Keep the legacy three-second bandwidth window used by the global stats
     // while the library still performs automatic updates.
@@ -84,7 +85,7 @@ Data::Data(const std::string &configFilePath) :
 
     fsError.clear();
     const std::string usrDir =
-        std::filesystem::current_path().string() + "/babyshark_cfgs";
+        std::filesystem::current_path().string() + "/configs";
     if (std::filesystem::is_directory(usrDir, fsError) && !fsError)
     {
         ConfigDirs.push_back(usrDir);
@@ -233,7 +234,6 @@ bool Data::ProcessCapturedPacket(uint32_t srcPort,
     uint32_t packetLen,
     struct timeval timestamp)
 {
-    std::lock_guard<std::mutex> parserLock(m_parserMutex);
     if (packetLen == 0)
     {
         return false;
@@ -244,8 +244,9 @@ bool Data::ProcessCapturedPacket(uint32_t srcPort,
         return false;
     }
 
+    std::shared_ptr<const PktParserCfg> parserCfg = m_parserCfg.load();
     std::unique_ptr<PktData> pktData =
-        PktParser::ParsePkt(&ParserCfg, srcPort, packet, packetLen);
+        PktParser::ParsePkt(parserCfg.get(), srcPort, packet, packetLen);
     if (pktData)
     {
         Log.AddEntry(*pktData, timestamp);
@@ -511,45 +512,54 @@ Status_t Data::LoadConfig(void)
     }
     std::sort(configFiles.begin(), configFiles.end());
 
-    // Build a complete replacement first. On failure, leave the live parser
-    // definitions untouched rather than accumulating partial reloads.
-    PktParserCfg parserCandidate;
+    // Build complete parser and UI/theme replacements first. On any failure,
+    // leave every live configuration untouched rather than accumulating
+    // partial reloads.
+    auto parserCandidate = std::make_shared<PktParserCfg>();
     for (const std::string &filePath: configFiles)
     {
-        if (parserCandidate.LoadFile(filePath) != 0)
+        if (parserCandidate->LoadFile(filePath) != 0)
         {
             return STATUS_ERROR;
         }
     }
-    if (parserCandidate.ProcessConfig() != 0)
+    if (parserCandidate->ProcessConfig() != 0)
     {
         return STATUS_ERROR;
     }
 
+    ConfigData configCandidate;
+    configCandidate.CopyAppearanceFrom(Config);
     for (const std::string &filePath: configFiles)
     {
-        if (m_loadedTableFiles.count(filePath) == 0)
+        if (configCandidate.LoadTablesFromXmlFile(filePath) != STATUS_OK)
         {
-            if (Config.LoadTablesFromXmlFile(filePath) != STATUS_OK)
-            {
-                return STATUS_ERROR;
-            }
-            m_loadedTableFiles.insert(filePath);
+            return STATUS_ERROR;
         }
     }
-
-    // Parsed values in streams/logs refer to parser schema nodes. Drop them
-    // before replacing those nodes; packet bytes retained by log copies are
-    // shared-owned and are released safely here.
+    // The user appearance file is optional; its absence must not prevent
+    // parser and view definitions from loading, and runtime theme selections
+    // should survive a reload when no file overrides them.
+    std::error_code appearanceError;
+    if (fs::exists(m_configFilePath, appearanceError) && !appearanceError &&
+        configCandidate.LoadFromXmlFile(m_configFilePath) != STATUS_OK)
     {
-        std::lock_guard<std::mutex> parserLock(m_parserMutex);
-        Streams.Clear();
-        Log.Clear();
-        ParserCfg.Swap(parserCandidate);
+        return STATUS_ERROR;
     }
-    ConfigFiles = configFiles;
+    if (configCandidate.ValidateViewFields(parserCandidate.get()) != STATUS_OK)
+    {
+        return STATUS_ERROR;
+    }
 
-    return Config.LoadFromXmlFile(m_configFilePath);
+    // No failures past this point: publish both configurations atomically.
+    // Parsed packet values own immutable field schema snapshots, so active
+    // streams and log entries remain valid across the swap.
+    ConfigFiles = configFiles;
+    m_parserCfg.store(std::static_pointer_cast<const PktParserCfg>(
+        parserCandidate));
+    Config.Swap(configCandidate);
+
+    return STATUS_OK;
 }
 
 Status_t Data::SaveConfig(void)

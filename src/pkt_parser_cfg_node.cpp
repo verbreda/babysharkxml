@@ -32,7 +32,6 @@ PktParserCfgNode::PktParserCfgNode(PktParserCfgNode *pParent,
     m_pParent(pParent),
     m_nodeType(nodeType)
 {
-    m_index = 0;
     if (ends_with(name, "[]"))
     {
         m_name = name.substr(0, name.size() - 2);

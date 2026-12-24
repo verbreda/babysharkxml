@@ -28,7 +28,7 @@
             <field label="VID" label-align="center"
                 data="eth.ctag-vid" data-align="right" />
             <field label="PCP" label-align="center"
-                data="eth.ctag.pcp" data-align="right" />
+                data="eth.ctag-pcp" data-align="right" />
         </column>
         <column width ="7">
             <field label="Packets" label-align="center"

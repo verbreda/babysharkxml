@@ -23,9 +23,12 @@ SOFTWARE.
 */
 
 #include "config.h"
+#include "pkt_parser_cfg.h"
+#include "pktstats.h"
 #include "theme.h"
 #include "tinyxml2.h"
 #include <iostream>
+#include <regex>
 #include <string>
 #include <vector>
 
@@ -71,13 +74,9 @@ Status_t ConfigData::LoadTablesFromXmlFile(const std::string &filePath)
         return STATUS_OK;
     }
 
-    std::vector<TableConfig *> loadedTables;
+    std::vector<std::unique_ptr<TableConfig>> loadedTables;
     auto cleanup = [&loadedTables]()
     {
-        for (TableConfig *pTableCfg: loadedTables)
-        {
-            delete pTableCfg;
-        }
         loadedTables.clear();
     };
 
@@ -94,8 +93,8 @@ Status_t ConfigData::LoadTablesFromXmlFile(const std::string &filePath)
             return STATUS_ERROR;
         }
 
-        TableConfig *pTableCfg = new TableConfig(pTableName);
-        loadedTables.push_back(pTableCfg);
+        loadedTables.push_back(std::make_unique<TableConfig>(pTableName));
+        TableConfig *pTableCfg = loadedTables.back().get();
 
         for (XMLElement *pColumn = pTable->FirstChildElement("column");
             pColumn != NULL;
@@ -185,8 +184,87 @@ Status_t ConfigData::LoadTablesFromXmlFile(const std::string &filePath)
         }
     }
 
-    Tables.insert(Tables.end(), loadedTables.begin(), loadedTables.end());
+    for (auto &pTableCfg: loadedTables)
+    {
+        Tables.push_back(std::move(pTableCfg));
+    }
     loadedTables.clear();
+    return STATUS_OK;
+}
+
+static bool IsViewRegex(const std::string &data)
+{
+    // Plain dots separate parser field name components; require another
+    // regex operator so a mistyped dotted field is not treated as a pattern.
+    return data.find_first_of("*+?^$[](){}|\\") != std::string::npos;
+}
+
+Status_t ConfigData::ValidateViewFields(const PktParserCfg *pParserCfg) const
+{
+    if (pParserCfg == nullptr)
+    {
+        std::cerr << "ERROR: no parser configuration for view validation"
+                  << std::endl;
+        return STATUS_ERROR;
+    }
+
+    const std::vector<std::string> fieldNames = pParserCfg->FieldNames();
+    for (const auto &pTable: Tables)
+    {
+        for (const auto &field: *pTable)
+        {
+            const std::string *const dataFields[2] = {
+                &field.recordRow1.dataField,
+                &field.recordRow2.dataField
+            };
+            for (const std::string *pData: dataFields)
+            {
+                const std::string &data = *pData;
+                if (data.empty() || data == "index" ||
+                    data == "src-port-idx" ||
+                    PktStats::IsStatsField(data) ||
+                    pParserCfg->FindFieldByName(data) != nullptr)
+                {
+                    continue;
+                }
+
+                if (IsViewRegex(data))
+                {
+                    try
+                    {
+                        const std::regex pattern(data, std::regex::ECMAScript);
+                        bool matched = false;
+                        for (const std::string &fieldName: fieldNames)
+                        {
+                            if (std::regex_match(fieldName, pattern))
+                            {
+                                matched = true;
+                                break;
+                            }
+                        }
+                        if (matched)
+                        {
+                            continue;
+                        }
+                    }
+                    catch (const std::regex_error &)
+                    {
+                        std::cerr << "ERROR: invalid regex in table "
+                                  << pTable->GetName() << ": " << data
+                                  << std::endl;
+                        return STATUS_ERROR;
+                    }
+                }
+
+                std::cerr << "ERROR: view data field '" << data
+                          << "' in table " << pTable->GetName()
+                          << " does not match any parser or stats field"
+                          << std::endl;
+                return STATUS_ERROR;
+            }
+        }
+    }
+
     return STATUS_OK;
 }
 

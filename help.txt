@@ -48,7 +48,7 @@ Up/Down/PgUp/PgDn/Home/End  Scroll help text            Help
 Config directories
 
 Parser/view XML files are loaded from /usr/share/babysharkxml/configs and
-from ./babyshark_cfgs (relative to the current working directory). The file
+from ./configs (relative to the current working directory). The file
 passed on the command line, or ~/babyshark.xml by default, stores the
 selected theme and theme colors.
 
