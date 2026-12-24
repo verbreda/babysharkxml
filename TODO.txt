@@ -22,12 +22,13 @@ Architecture improvements to consider
     special cases with schema-defined units and adjustments.
 
 5. [x] Make the entire configuration reload atomic, including table layouts and UI
-    pages. Parser and transmit configurations are staged now, but active table
-    pages are not rebuilt on reload.
+    pages. Parser configurations are staged now, but active table pages are not
+    rebuilt on reload.
     FIXED: Data::LoadConfig() stages parser, table, and theme/appearance config
     candidates, validates view data fields, then swaps parser and ConfigData
     together; Pages::BuildPages() rebuilds all UI pages from the new tables on
-    reload while preserving the current page by title.
+    reload while preserving the current page by title. Transmit configuration
+    support was later removed entirely.
 
 6. [ ] Expand automated checks with ThreadSanitizer coverage, property-based or
     fuzz testing for parser configurations and packet bytes, and tests for
@@ -111,6 +112,10 @@ BUGS / CORRECTNESS
 
 6. [ ] Malformed regex in view config can terminate the UI; regexes are
        recompiled for every cell/frame. (MEDIUM)
+   PARTIAL: ConfigData::ValidateViewFields() now rejects invalid regex syntax
+   while loading config and narrowed dotted-field detection, but
+   PktData::StringAt() still recompiles regexes per cell/frame without catching
+   errors, and match order still depends on unordered_map order.
    src/pkt_data.cpp:152-163 constructs std::regex(key) on every
    StringAt() miss and does not catch std::regex_error. view_l3.xml uses
    ".*\.dst-port" and ".*\.src-port" for every row draw (20 Hz), causing a
@@ -139,7 +144,9 @@ BUGS / CORRECTNESS
 8. [x] Transmit reload hardcodes tx_mpls and inserts a null map entry. (HIGH)
    FIXED by removing transmit configuration loading/validation and the
    Data::TransmitCfg member from runtime; tx_mpls.xml/tx_udp.xml were deleted
-   because this application does not transmit packets by design.
+   because this application does not transmit packets by design. The remaining
+   src/pkt_transmit_cfg.{h,cpp} and src/pkt_transmit_data.{h,cpp} files were
+   also deleted.
    src/data.cpp:553-569.
    - `if (PktTransmitData *pPktData = transmitCandidate["tx_mpls"])` uses
      std::map::operator[], which default-inserts a nullptr entry whenever
@@ -150,8 +157,12 @@ BUGS / CORRECTNESS
    Use find(), validate/build every transmit definition, and call
    parserCandidate.Start() unconditionally after validation.
 
-9. [ ] PktBuilder has unbounded traversal and does not reset node indices.
+9. [x] PktBuilder has unbounded traversal and does not reset node indices.
        (MEDIUM)
+   FIXED: architecture item 1 moved traversal indices into a per-call
+   PktParseContext, added a 100000-step cycle cap to BuildPacket(), and made
+   BuildDecisionNode() report missing compare fields cleanly instead of
+   throwing.
    src/pkt_builder.cpp:160-201,204-249,251-281.
    - BuildPacket() has no step/cycle limit like ParsePkt()'s 100000-step cap;
      a cyclic decision/format graph in a malformed XML config can hang
@@ -161,7 +172,7 @@ BUGS / CORRECTNESS
      with Index()>0, producing indexed names (field[1]) that do not match
      the supplied PktData.
    - BuildDecisionNode() calls pData->at(cmpName) without checking presence;
-     this throws std::out_of_range if a transmit/decision compare field is
+     this throws std::out_of_range if a builder/decision compare field is
      missing (Data::LoadConfig catches it, standalone callers may not).
    Add a step cap, reset indices at the start of BuildPacket(), and report
    missing fields as a clean error.
@@ -187,8 +198,8 @@ BUGS / CORRECTNESS
        terminal. (MEDIUM)
     FIXED: added a thread-safe bounded LogStore (src/logstore.{h,cpp}) and a
     new Log page (pages/src/page_log.{h,cpp}) with Time, Severity, Module, and
-    Message columns. Parser, builder, config, data, and transmit diagnostics
-    now append to the in-memory log instead of writing std::cout/std::cerr or
+    Message columns. Parser, builder, config, data, and main diagnostics now
+    append to the in-memory log instead of writing std::cout/std::cerr or
     stderr directly. CLI help/version/argument messages in main are also
     recorded in the log and still written to stdout/stderr because they occur
     before ncurses starts.
@@ -292,11 +303,11 @@ CONFIG / PACKAGING / BUILD
 20. [ ] SaveConfig() only persists themes/appearance. (MEDIUM)
     src/config.cpp:269-337; pages/src/pages.cpp:578-588.
     The S key reports "Saved config to file", but SaveToXmlFile writes only
-    <themes> and <appearance>. Table layouts, selected interface, capture
-    filters, and transmit configs are not saved, and tables are never
-    deleted (ConfigData has no destructor for the TableConfig* it owns).
+    <themes> and <appearance>. Table layouts, selected interface, and capture
+    filters are not saved. ConfigData now owns its tables via unique_ptr and
+    swaps them atomically, so the ownership part of this item is fixed.
     Either persist the user-editable settings or make the UI/doc wording
-    explicit about what S saves; use owning storage for TableConfig.
+    explicit about what S saves.
 
 21. [x] Configuration reload table handling is incomplete. (MEDIUM)
     FIXED: removed m_loadedTableFiles; ConfigData owns its tables via
@@ -372,9 +383,9 @@ STATS / PROTOCOL COVERAGE / FEATURES
     library's wire-rate fields, so the Stats W toggle changes byte columns
     but not BW. Packet transmission is not supported by design, so TxStats
     never receives AddToStats() calls and the status bar TX count/Mbps are
-    always zero; consider removing the unused TX status fields/transmit
-    configuration classes as cleanup. Add data-rate tracking in PacketStats
-    or clearly label/remove the Data BW distinction.
+    always zero; the unused transmit configuration classes were removed, but
+    the TX status fields remain and should be cleaned up. Add data-rate
+    tracking in PacketStats or clearly label/remove the Data BW distinction.
 
 27. [ ] Protocol edge cases worth tightening. (MEDIUM)
     - UDP parser rejects a datagram whose declared length exceeds captured
@@ -411,13 +422,15 @@ STATS / PROTOCOL COVERAGE / FEATURES
       snapshot selection and theme colors once per DrawData().
 
 29. [ ] Test coverage suggestions. (LOW/MEDIUM)
-    Add tests for IPv6 ToString/FromString round trips and edge cases
-    (item 1), malformed view/table XML and single-field columns (item 2),
-    parser type/length validation and builder cycle/index-reset behavior
-    (items 7,9), signal handler restoration/reinstall behavior in
-    tests/signal_tests.cpp, view data-field validation (item 3), and
-    repeated packet generation/truncation cases. Consider making the
-    existing ASan/UBSan CI job blocking after addressing known issues.
+    IPv6 round-trip/error cases, malformed view/table XML and single-field
+    columns, parser type/length validation, view data-field validation, atomic
+    reload/missing-appearance regressions, log-store bounds/parser-error
+    routing, and parser rejection cases are now covered in
+    tests/packet_tests.cpp. Still add signal handler restoration/reinstall
+    behavior tests in tests/signal_tests.cpp, builder cycle/index-reset
+    behavior tests, repeated packet generation/truncation cases, and
+    Log-page/UI geometry tests. Consider making the existing ASan/UBSan CI
+    job blocking after addressing known issues.
 
 30. [ ] Vendored pcap_iface_mgr has a shutdown/refresh use-after-free risk.
         (MEDIUM; upstream dependency)
