@@ -89,6 +89,7 @@ class PktStats
     }
 
     void GetWireMbps(double *pArrMbps, uint32_t cnt, uint64_t windowMS) const;
+    void GetDataMbps(double *pArrMbps, uint32_t cnt, uint64_t windowMS) const;
 
     uint64_t TotalWireBytes() const
     {
@@ -119,24 +120,22 @@ class PktStats
 
     uint64_t PeakDataBandwidth(void) const
     {
-        // The shared PacketStats tracks wire rates; expose wire as "data"
-        // for callers that still ask for data bandwidth.
-        return m_stats.peak_rx_bits_per_second();
+        return m_stats.peak_rx_data_bits_per_second();
     }
 
     uint64_t DataBandwidth(void) const
     {
-        return m_stats.rx_bits_per_second();
+        return m_stats.rx_data_bits_per_second();
     }
 
     uint64_t PeakWireBandwidth(void) const
     {
-        return m_stats.peak_rx_bits_per_second();
+        return m_stats.peak_rx_wire_bits_per_second();
     }
 
     uint64_t WireBandwidth(void) const
     {
-        return m_stats.rx_bits_per_second();
+        return m_stats.rx_wire_bits_per_second();
     }
 
     static bool IsStatsField(const std::string &name);

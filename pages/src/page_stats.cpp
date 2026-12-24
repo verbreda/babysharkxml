@@ -156,6 +156,8 @@ std::string PageStats::GetCellStringData(uint32_t entryIdx, uint32_t line, uint3
 
     char tmpStr[32];
     const pcap_iface_mgr::PacketStats &sessionStats = pSession->stats();
+    const pcap_iface_mgr::DirectionStats rxStats = sessionStats.rx_stats();
+    const bool showWire = GetData().IsWireStats();
 
     switch (col)
     {
@@ -166,16 +168,16 @@ std::string PageStats::GetCellStringData(uint32_t entryIdx, uint32_t line, uint3
     case COL_IDX_DIR:
         return "RX";
     case COL_IDX_BYTES:
-        Base10ToSIStr(GetData().IsWireStats() ?
-            sessionStats.total_rx_wire_bytes() :
-            sessionStats.total_rx_bytes(),
+        Base10ToSIStr(showWire ? rxStats.wire_bytes : rxStats.data_bytes,
             tmpStr, sizeof(tmpStr));
         return std::string(tmpStr);
     case COL_IDX_PKTS:
-        Base10ToSIStr(sessionStats.total_rx_packets(), tmpStr, sizeof(tmpStr));
+        Base10ToSIStr(rxStats.packets, tmpStr, sizeof(tmpStr));
         return std::string(tmpStr);
     case COL_IDX_BW:
-        Base10ToSIStr(sessionStats.rx_bits_per_second(), tmpStr, sizeof(tmpStr));
+        Base10ToSIStr(showWire ? rxStats.wire_bits_per_second :
+            rxStats.data_bits_per_second,
+            tmpStr, sizeof(tmpStr));
         return std::string(tmpStr);
     case COL_IDX_OVERSIZE:
         Base10ToSIStr(sessionStats.rx_oversize_packets(), tmpStr, sizeof(tmpStr));

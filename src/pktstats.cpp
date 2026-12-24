@@ -108,6 +108,17 @@ void PktStats::GetWireMbps(double *pArrMbps, uint32_t cnt, uint64_t windowMS) co
     std::reverse(pArrMbps, pArrMbps + cnt);
 }
 
+void PktStats::GetDataMbps(double *pArrMbps, uint32_t cnt, uint64_t windowMS) const
+{
+    if ((pArrMbps == NULL) || (cnt == 0) || (windowMS == 0))
+    {
+        return;
+    }
+
+    m_stats.GetRxDataMbps(pArrMbps, cnt, windowMS);
+    std::reverse(pArrMbps, pArrMbps + cnt);
+}
+
 void PktStats::UpdateBandwidth(uint32_t windowMS)
 {
     m_stats.UpdateBandwidth(windowMS);

@@ -7,6 +7,7 @@
 #include "pkt_parser.h"
 #include "pkt_parser_cfg.h"
 #include "pkt_parser_cfg_field.h"
+#include "pktstats.h"
 #include "interface_session.hpp"
 
 #include <chrono>
@@ -126,6 +127,37 @@ int main()
                         "entry-" + std::to_string(LOG_MESSAGE_MAX_COUNT + 4),
                 "log store ring buffer ordering or bounds are incorrect");
             store.Clear();
+        }
+
+        // PktStats exposes distinct data and wire counters and bandwidth.
+        {
+            PktStats stats;
+            stats.AddToStats(100);
+            stats.UpdateBandwidth(1000);
+            Check(stats.TotalPkts() == 1 &&
+                    stats.TotalDataBytes() == 100 &&
+                    stats.TotalWireBytes() == 124,
+                "PktStats data/wire byte totals are incorrect");
+            Check(stats.DataBandwidth() == 800 &&
+                    stats.WireBandwidth() == 992,
+                "PktStats data/wire bandwidth are incorrect");
+            Check(stats.PeakDataBandwidth() >= 800 &&
+                    stats.PeakWireBandwidth() >= 992,
+                "PktStats peak data/wire bandwidth are incorrect");
+
+            double dataMbps[8] = {};
+            double wireMbps[8] = {};
+            stats.GetDataMbps(dataMbps, 8, 1000);
+            stats.GetWireMbps(wireMbps, 8, 1000);
+            double dataSum = 0.0;
+            double wireSum = 0.0;
+            for (uint32_t idx = 0; idx < 8; idx++)
+            {
+                dataSum += dataMbps[idx];
+                wireSum += wireMbps[idx];
+            }
+            Check(dataSum > 0.0 && wireSum > dataSum,
+                "PktStats data/wire series are incorrect");
         }
 
         // Decode an IGMPv3 report with one source and one 32-bit word of

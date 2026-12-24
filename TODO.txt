@@ -154,19 +154,7 @@ DOCUMENTATION / CONFIG FORMAT
 STATS / PROTOCOL COVERAGE / FEATURES
 ------------------------------------
 
-12. [ ] Data bandwidth is actually wire bandwidth; TX stats are never
-       updated. (MEDIUM)
-    src/pktstats.h:120-140; pages/src/page_stats.cpp:112-119,155-213;
-    pages/src/pages.cpp:372-409; src/data.cpp:244; src/data.cpp:472-481.
-    PktStats::DataBandwidth()/PeakDataBandwidth() return the shared
-    library's wire-rate fields, so the Stats W toggle changes byte columns
-    but not BW. Packet transmission is not supported by design, so TxStats
-    never receives AddToStats() calls and the status bar TX count/Mbps are
-    always zero; the unused transmit configuration classes were removed, but
-    the TX status fields remain and should be cleaned up. Add data-rate
-    tracking in PacketStats or clearly label/remove the Data BW distinction.
-
-13. [ ] Protocol edge cases worth tightening. (MEDIUM)
+12. [ ] Protocol edge cases worth tightening. (MEDIUM)
     - UDP parser rejects a datagram whose declared length exceeds captured
       bytes (format_udp.xml/parser length check); consider clamping/reporting
       truncation like babyshark's UDP parser so ports and partial payloads
@@ -185,7 +173,7 @@ STATS / PROTOCOL COVERAGE / FEATURES
       (src/pkt_parser_cfg.cpp:579-585); make the start format/field
       configurable so non-Ethernet configs can be tested/reused.
 
-14. [ ] Performance polish. (LOW)
+13. [ ] Performance polish. (LOW)
     - pages/src/page_view.cpp:56,192,302 copies ConfigData (including
       Themes vector/strings and Tables vector) on every header draw, frame,
       and row; page_view.cpp:302's local cfg is unused. config.h:56-59
@@ -200,18 +188,19 @@ STATS / PROTOCOL COVERAGE / FEATURES
     - pages/src/page_view.cpp:199-295 recomputes SelectedIdx/locks per row;
       snapshot selection and theme colors once per DrawData().
 
-15. [ ] Test coverage suggestions. (LOW/MEDIUM)
+14. [ ] Test coverage suggestions. (LOW/MEDIUM)
     IPv6 round-trip/error cases, malformed view/table XML and single-field
     columns, parser type/length validation, view data-field validation, atomic
     reload/missing-appearance regressions, log-store bounds/parser-error
-    routing, and parser rejection cases are now covered in
-    tests/packet_tests.cpp. Still add signal handler restoration/reinstall
+    routing, PktStats data/wire bandwidth, and parser rejection cases are now
+    covered in tests/packet_tests.cpp. Still add signal handler
+    restoration/reinstall
     behavior tests in tests/signal_tests.cpp, builder cycle/index-reset
     behavior tests, repeated packet generation/truncation cases, and
     Log-page/UI geometry tests. Consider making the existing ASan/UBSan CI
     job blocking after addressing known issues.
 
-16. [ ] Vendored pcap_iface_mgr has a shutdown/refresh use-after-free risk.
+15. [ ] Vendored pcap_iface_mgr has a shutdown/refresh use-after-free risk.
         (MEDIUM; upstream dependency)
     third_party/pcap_iface_mgr/src/interface_manager.cpp:97-153,238-247,
     288+ (stats_thread_main). update_stats() copies raw InterfaceSession*

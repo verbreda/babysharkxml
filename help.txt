@@ -42,7 +42,7 @@ Ctrl+Up/Ctrl+Down Scroll packet view one line           Lst
 Ctrl+PageUp/PageDown Scroll packet view one page        Lst
 Ctrl+Home/End     Scroll packet view to start/end        Raw, Lst
 Up/Down/PgUp/PgDn/Home/End  Scroll log messages          Log
-W                 Toggle Wire/Data byte columns          Stat
+W                 Toggle Wire/Data bytes and bandwidth  Stat
 Up/Down           Select theme                           Opts
 Up/Down/PgUp/PgDn/Home/End  Scroll help text            Help
 

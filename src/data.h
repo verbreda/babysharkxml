@@ -206,7 +206,6 @@ class Data
     bool IsWireStats() const { return m_showWireStats; }
 
     uint32_t CapturingCount() const;
-    uint32_t TransmittingCount() const;
 
     // Port names display
     void SetPortNames(bool enabled)
@@ -271,7 +270,6 @@ class Data
     StreamList Streams;
     PktList Lst;
     PktStats Stats;
-    PktStats TxStats;
 
     // Configuration objects
     ConfigData Config;

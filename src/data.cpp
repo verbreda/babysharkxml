@@ -415,22 +415,6 @@ uint32_t Data::CapturingCount() const
     return count;
 }
 
-uint32_t Data::TransmittingCount() const
-{
-    std::lock_guard<std::recursive_mutex> lock(m_ifaceMutex);
-    uint32_t count = 0;
-    for (const auto &info: m_ifaceInfos)
-    {
-        const pcap_iface_mgr::InterfaceSession *session =
-            m_ifaceManager.find(info.name);
-        if ((session != nullptr) && session->transmit_active())
-        {
-            count++;
-        }
-    }
-    return count;
-}
-
 bool Data::IsMACMe(const MACAddress &mac) const
 {
     std::lock_guard<std::recursive_mutex> lock(m_ifaceMutex);
@@ -472,7 +456,6 @@ void Data::UpdateStats()
     if (!m_isPaused)
     {
         Stats.UpdateBandwidth(3000);
-        TxStats.UpdateBandwidth(3000);
         m_ifaceManager.update_stats(3000);
         Streams.UpdateStats();
     }
