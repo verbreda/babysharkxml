@@ -26,7 +26,7 @@ SOFTWARE.
 
 #include "common.h"
 #include "config.h"
-#include "loglist.h"
+#include "pktlist.h"
 #include "pkt_parser.h"
 #include "streamlist.h"
 #include <algorithm>
@@ -249,7 +249,7 @@ bool Data::ProcessCapturedPacket(uint32_t srcPort,
         PktParser::ParsePkt(parserCfg.get(), srcPort, packet, packetLen);
     if (pktData)
     {
-        Log.AddEntry(*pktData, timestamp);
+        Lst.AddEntry(*pktData, timestamp);
         Streams.AddOrUpdate(std::move(pktData));
         return true;
     }
@@ -553,7 +553,7 @@ Status_t Data::LoadConfig(void)
 
     // No failures past this point: publish both configurations atomically.
     // Parsed packet values own immutable field schema snapshots, so active
-    // streams and log entries remain valid across the swap.
+    // streams and packet-list entries remain valid across the swap.
     ConfigFiles = configFiles;
     m_parserCfg.store(std::static_pointer_cast<const PktParserCfg>(
         parserCandidate));

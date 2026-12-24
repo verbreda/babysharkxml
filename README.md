@@ -12,7 +12,7 @@ Features:
 * Interface discovery and libpcap capture through the vendored
   `pcap_iface_mgr` library
 * Per-interface and per-stream statistics, including bandwidth history charts
-* Raw packet hex view and Log page with hex/decode views
+* Raw packet hex view and Lst page with hex/decode views
 * Configurable ncurses themes and colors
 * Debian package with a postinst script that grants capture capabilities
 * Example formats for Ethernet, VLAN/QinQ, IPv4, IPv6, ARP, MPLS, PTP, AVTP,

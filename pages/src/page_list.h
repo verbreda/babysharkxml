@@ -22,16 +22,16 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
 
-#ifndef PAGE_LOG_H
-#define PAGE_LOG_H
+#ifndef PAGE_LIST_H
+#define PAGE_LIST_H
 
 #include "common.h"
 #include "data.h"
 #include "draw_common.h"
-#include "loglist.h"
+#include "pktlist.h"
 #include "page_base.h"
 
-class PageLog : public PageBase, TableDef
+class PageList : public PageBase, TableDef
 {
     uint32_t m_selectedIdx;
     uint32_t m_hexViewRowStartOffset;
@@ -45,7 +45,7 @@ class PageLog : public PageBase, TableDef
     void UpdateLayout(uint32_t rows, uint32_t cols);
 
   public:
-    PageLog(WINDOW *pWin, uint32_t rows, uint32_t cols, Data &data);
+    PageList(WINDOW *pWin, uint32_t rows, uint32_t cols, Data &data);
 
     PacketView GetPacketView()
     {

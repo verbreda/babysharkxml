@@ -28,7 +28,7 @@ SOFTWARE.
 #include "data.h"
 #include "page_help.h"
 #include "page_ifaces.h"
-#include "page_log.h"
+#include "page_list.h"
 #include "page_options.h"
 #include "page_raw.h"
 #include "page_stats.h"
@@ -333,7 +333,7 @@ void Pages::BuildPages()
     }
 
     m_pages.push_back(new PageRaw(m_pWin, m_pageRows, m_pageCols, m_data));
-    m_pages.push_back(new PageLog(m_pWin, m_pageRows, m_pageCols, m_data));
+    m_pages.push_back(new PageList(m_pWin, m_pageRows, m_pageCols, m_data));
     m_pages.push_back(new PageStats(m_pWin, m_pageRows, m_pageCols, m_data));
     m_pages.push_back(new PageOptions(m_pWin, m_pageRows, m_pageCols, m_data));
     m_pages.push_back(new PageHelp(m_pWin, m_pageRows, m_pageCols, m_data));

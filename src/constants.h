@@ -28,7 +28,7 @@ SOFTWARE.
 #define ENTRY_EXPIRE_MS           10000
 
 #define STREAM_MAX_COUNT          100
-#define LOG_MAX_COUNT             100
+#define PKT_LIST_MAX_COUNT        100
 
 #define PKT_LIST_MAX_ITEMS        15
 

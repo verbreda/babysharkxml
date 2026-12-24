@@ -22,7 +22,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
 
-#include "page_log.h"
+#include "page_list.h"
 #include "data.h"
 #include "draw_common.h"
 
@@ -37,11 +37,11 @@ enum Cols
     COL_IDX_LEN
 };
 
-PageLog::PageLog(WINDOW *pWin, uint32_t rows, uint32_t cols, Data &data) :
-    PageBase(pWin, rows, cols, data, PAGE_NAME_LOG),
+PageList::PageList(WINDOW *pWin, uint32_t rows, uint32_t cols, Data &data) :
+    PageBase(pWin, rows, cols, data, PAGE_NAME_LIST),
     TableDef(data.Config, HEADER_ROW_START, (rows - 5) / 2, cols)
 {
-    m_selectedIdx = GetData().Log.Count();
+    m_selectedIdx = GetData().Lst.Count();
     m_hexViewRowStartOffset = 0;
     m_pktDataRows = 0;
     UpdateLayout(rows, cols);
@@ -49,7 +49,7 @@ PageLog::PageLog(WINDOW *pWin, uint32_t rows, uint32_t cols, Data &data) :
     m_pktView = PacketViewHex;
 }
 
-void PageLog::UpdateLayout(uint32_t rows, uint32_t cols)
+void PageList::UpdateLayout(uint32_t rows, uint32_t cols)
 {
     m_dividerRow = ((rows - 5) / 2 + 3);
     m_pktViewStartRow = m_dividerRow + 1;
@@ -58,7 +58,7 @@ void PageLog::UpdateLayout(uint32_t rows, uint32_t cols)
     TableDef::SetSize((rows - 5) / 2, cols);
 }
 
-void PageLog::Resize(uint32_t rows, uint32_t cols)
+void PageList::Resize(uint32_t rows, uint32_t cols)
 {
     assert((int)rows <= LINES);
     assert((int)cols <= COLS);
@@ -81,46 +81,46 @@ static const Align g_colAlign[] = {AlignRight,
     AlignLeft,
     AlignRight};
 
-uint32_t PageLog::GetColumnWidth(uint32_t colIdx)
+uint32_t PageList::GetColumnWidth(uint32_t colIdx)
 {
     return g_colWidths[colIdx];
 }
 
-Align PageLog::GetColumnAlignment(uint32_t colIdx)
+Align PageList::GetColumnAlignment(uint32_t colIdx)
 {
     return g_colAlign[colIdx];
 }
 
-std::string PageLog::GetColumnHeader1(uint32_t colIdx)
+std::string PageList::GetColumnHeader1(uint32_t colIdx)
 {
     return g_colHeaders[colIdx];
 }
 
-void PageLog::DrawHeaders()
+void PageList::DrawHeaders()
 {
-    GetData().Log.LockList();
+    GetData().Lst.LockList();
     TableDef::DrawHeaders(m_pWin);
-    GetData().Log.UnlockList();
+    GetData().Lst.UnlockList();
 }
 
-uint32_t PageLog::GetColumnCount(void)
+uint32_t PageList::GetColumnCount(void)
 {
     return 7;
 }
 
-uint32_t PageLog::GetRowCount(void)
+uint32_t PageList::GetRowCount(void)
 {
-    return GetData().Log.Count();
+    return GetData().Lst.Count();
 }
 
-std::string PageLog::GetCellStringData(uint32_t entryIdx,
+std::string PageList::GetCellStringData(uint32_t entryIdx,
     [[maybe_unused]]uint32_t line,
     uint32_t col)
 {
     std::string str = "";
     char tmpStr[32];
 
-    LogEntry *pEntry = GetData().Log.GetItemFromHead(entryIdx);
+    PktEntry *pEntry = GetData().Lst.GetItemFromHead(entryIdx);
     if (pEntry != NULL)
     {
         switch (col)
@@ -155,7 +155,7 @@ std::string PageLog::GetCellStringData(uint32_t entryIdx,
     return str;
 }
 
-ThemeColor PageLog::GetCellForeColor(uint32_t entryIdx,
+ThemeColor PageList::GetCellForeColor(uint32_t entryIdx,
     uint32_t col)
 {
     if (col == 0)
@@ -164,7 +164,7 @@ ThemeColor PageLog::GetCellForeColor(uint32_t entryIdx,
     }
     else
     {
-        LogEntry *pEntry = GetData().Log.GetItemFromHead(entryIdx);
+        PktEntry *pEntry = GetData().Lst.GetItemFromHead(entryIdx);
         if (pEntry == NULL)
         {
             return THEME_COLOR_HEADER_FG;
@@ -176,20 +176,20 @@ ThemeColor PageLog::GetCellForeColor(uint32_t entryIdx,
     }
 }
 
-int32_t PageLog::GetSelectedIdx(void)
+int32_t PageList::GetSelectedIdx(void)
 {
     return m_selectedIdx;
 }
 
-void PageLog::DrawData()
+void PageList::DrawData()
 {
-    GetData().Log.LockList();
+    GetData().Lst.LockList();
     TableDef::DrawData(m_pWin);
 
     SetThemeColor(THEME_COLOR_HEADER_FG, THEME_COLOR_PRIMARY_BG);
     mvwhline(m_pWin, m_dividerRow, 0, 0, m_pageCols);
 
-    LogEntry *pEntry = GetData().Log.GetItemFromHead(m_selectedIdx);
+    PktEntry *pEntry = GetData().Lst.GetItemFromHead(m_selectedIdx);
 
     if (pEntry != NULL)
     {
@@ -230,7 +230,7 @@ void PageLog::DrawData()
         m_pktDataRows = 0;
     }
 
-    GetData().Log.UnlockList();
+    GetData().Lst.UnlockList();
 
     SetThemeColor(THEME_COLOR_HEADER_FG, THEME_COLOR_PRIMARY_BG);
     mvwprintw(m_pWin,
@@ -239,7 +239,7 @@ void PageLog::DrawData()
         "[C]lear; Ctrl+up/down to scroll; [TAB] toggle hex/decode view");
 }
 
-bool PageLog::OnKeyPress(int ch)
+bool PageList::OnKeyPress(int ch)
 {
     switch (ch)
     {
@@ -311,7 +311,7 @@ bool PageLog::OnKeyPress(int ch)
         break;
 
     case 'C':
-        GetData().Log.Clear();
+        GetData().Lst.Clear();
         return true;
         break;
 
@@ -322,14 +322,14 @@ bool PageLog::OnKeyPress(int ch)
     return false;
 }
 
-void PageLog::Home()
+void PageList::Home()
 {
     m_selectedIdx = 0;
 }
 
-void PageLog::End()
+void PageList::End()
 {
-    uint32_t cnt = GetData().Log.Count();
+    uint32_t cnt = GetData().Lst.Count();
     if (cnt > 0)
     {
         m_selectedIdx = cnt - 1;
@@ -340,16 +340,16 @@ void PageLog::End()
     }
 }
 
-void PageLog::PageUp()
+void PageList::PageUp()
 {
     m_selectedIdx = (m_selectedIdx >= PAGE_SCROLL_DEFAULT_COUNT) ?
         m_selectedIdx - PAGE_SCROLL_DEFAULT_COUNT :
         0;
 }
 
-void PageLog::PageDown()
+void PageList::PageDown()
 {
-    uint32_t cnt = GetData().Log.Count();
+    uint32_t cnt = GetData().Lst.Count();
     if (cnt == 0)
     {
         m_selectedIdx = 0;
@@ -362,14 +362,14 @@ void PageLog::PageDown()
     }
 }
 
-void PageLog::LineUp()
+void PageList::LineUp()
 {
     m_selectedIdx = (m_selectedIdx > 0) ? m_selectedIdx - 1 : 0;
 }
 
-void PageLog::LineDown()
+void PageList::LineDown()
 {
-    uint32_t cnt = GetData().Log.Count();
+    uint32_t cnt = GetData().Lst.Count();
     if (cnt > 0)
     {
         m_selectedIdx = (m_selectedIdx + 1 < cnt) ? m_selectedIdx + 1 : cnt - 1;
@@ -380,7 +380,7 @@ void PageLog::LineDown()
     }
 }
 
-void PageLog::CtrlUp()
+void PageList::CtrlUp()
 {
     if (m_hexViewRowStartOffset > 0)
     {
@@ -388,7 +388,7 @@ void PageLog::CtrlUp()
     }
 }
 
-void PageLog::CtrlDown()
+void PageList::CtrlDown()
 {
     if (m_hexViewRowStartOffset + m_pktViewRowCount < m_pktDataRows)
     {
@@ -396,7 +396,7 @@ void PageLog::CtrlDown()
     }
 }
 
-void PageLog::CtrlPageUp()
+void PageList::CtrlPageUp()
 {
     if (m_hexViewRowStartOffset > m_pktViewRowCount)
     {
@@ -408,7 +408,7 @@ void PageLog::CtrlPageUp()
     }
 }
 
-void PageLog::CtrlPageDown()
+void PageList::CtrlPageDown()
 {
     if (m_hexViewRowStartOffset + m_pktViewRowCount < m_pktDataRows)
     {
@@ -416,12 +416,12 @@ void PageLog::CtrlPageDown()
     }
 }
 
-void PageLog::CtrlHome()
+void PageList::CtrlHome()
 {
     m_hexViewRowStartOffset = 0;
 }
 
-void PageLog::CtrlEnd()
+void PageList::CtrlEnd()
 {
     if (m_pktDataRows >= m_pktViewRowCount)
     {
@@ -433,7 +433,7 @@ void PageLog::CtrlEnd()
     }
 }
 
-bool PageLog::OnMouseEvent(MEVENT event)
+bool PageList::OnMouseEvent(MEVENT event)
 {
     if (event.bstate == BUTTON1_CLICKED)
     {

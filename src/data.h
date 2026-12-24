@@ -28,7 +28,7 @@ SOFTWARE.
 #include "common.h"
 #include "config.h"
 #include "ipv4_address.h"
-#include "loglist.h"
+#include "pktlist.h"
 #include "mac_address.h"
 #include "pkt_parser_cfg.h"
 #include "pktstats.h"
@@ -269,7 +269,7 @@ class Data
 
     // Network objects
     StreamList Streams;
-    LogList Log;
+    PktList Lst;
     PktStats Stats;
     PktStats TxStats;
 

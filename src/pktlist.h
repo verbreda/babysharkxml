@@ -22,8 +22,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
 
-#ifndef LOG_LIST_H
-#define LOG_LIST_H
+#ifndef PKT_LIST_H
+#define PKT_LIST_H
 
 #include "constants.h"
 #include "pkt_data.h"
@@ -31,16 +31,16 @@ SOFTWARE.
 #include <atomic>
 #include <mutex>
 
-struct LogEntry
+struct PktEntry
 {
     uint32_t pktNo = 0;
     PktData pkt;
     struct timeval ts{};
 };
 
-class LogList
+class PktList
 {
-    LogEntry m_list[LOG_MAX_COUNT];
+    PktEntry m_list[PKT_LIST_MAX_COUNT];
     // Pages lock the list externally and then call the accessors below.
     mutable std::recursive_mutex m_mutex;
     uint32_t m_nextIdx = 0;
@@ -48,8 +48,8 @@ class LogList
     uint32_t m_nextPktNo = 0;
 
   public:
-    LogList();
-    ~LogList();
+    PktList();
+    ~PktList();
 
     void LockList() const { m_mutex.lock(); }
     void UnlockList() const { m_mutex.unlock(); }
@@ -63,8 +63,8 @@ class LogList
     }
 
   public:
-    struct LogEntry *GetItemFromTail(uint32_t idx);
-    struct LogEntry *GetItemFromHead(uint32_t idx);
+    struct PktEntry *GetItemFromTail(uint32_t idx);
+    struct PktEntry *GetItemFromHead(uint32_t idx);
 };
 
 #endif

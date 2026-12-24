@@ -31,16 +31,16 @@ space             Toggle receive/capture on/off          IF
 R                 Reload interfaces (after address change) IF
 F                 Set capture filter                     IF
 F                 Lock/unlock stream (prevent age-out)   L2, L3, Raw
-C                 Clear all stream/log data              L2, L3, Log
+C                 Clear all stream/list data             L2, L3, Lst
 S                 Clear stream statistics                L2, L3
 B                 Sort streams by bandwidth              L2, L3
 M                 Sort streams by destination MAC        L2, L3
-TAB               Toggle hex/decode (and graph on Raw)   Raw, Log
+TAB               Toggle hex/decode (and graph on Raw)   Raw, Lst
 + / - / =         Zoom bandwidth graph window in/out     Raw
 Page Up/Page Down Scroll packet view one line           Raw
-Ctrl+Up/Ctrl+Down Scroll packet view one line           Log
-Ctrl+PageUp/PageDown Scroll packet view one page        Log
-Ctrl+Home/End     Scroll packet view to start/end        Raw, Log
+Ctrl+Up/Ctrl+Down Scroll packet view one line           Lst
+Ctrl+PageUp/PageDown Scroll packet view one page        Lst
+Ctrl+Home/End     Scroll packet view to start/end        Raw, Lst
 W                 Toggle Wire/Data byte columns          Stat
 Up/Down           Select theme                           Opts
 Up/Down/PgUp/PgDn/Home/End  Scroll help text            Help

@@ -16,7 +16,7 @@ Architecture improvements to consider
     are explicit.
 
 3. [ ] Replace raw-pointer getters with snapshots or scoped accessors so callers
-    cannot retain stream or log references after their locks are released.
+    cannot retain stream or packet-list references after their locks are released.
 
 4. [ ] Represent protocol lengths declaratively. Replace IPv4/UDP-specific length
     special cases with schema-defined units and adjustments.
@@ -100,10 +100,10 @@ BUGS / CORRECTNESS
    field typos are not treated as patterns. Added validation tests.
    configs/view_l2.xml:31; src/config.cpp; src/data.cpp; src/pkt_data.cpp.
 
-4. [x] PageLog hex-view row count truncates partial rows. (MEDIUM)
+4. [x] PageList hex-view row count truncates partial rows. (MEDIUM)
    FIXED: added shared HexViewRowCount() in pages/src/draw_common.h and used
-   it in both PageLog and PageRaw so partial final rows are included in scroll
-   bounds. pages/src/page_log.cpp:198, pages/src/page_raw.cpp:188.
+   it in both PageList and PageRaw so partial final rows are included in scroll
+   bounds. pages/src/page_list.cpp:198, pages/src/page_raw.cpp:188.
 
 5. [x] PageRaw's IF column is always empty. (MEDIUM)
    FIXED: PageRaw now prints pPkt->SrcPort() in the IF column, matching
@@ -192,7 +192,7 @@ BUGS / CORRECTNESS
     directly to std::cerr, corrupting the ncurses screen and flooding logs on
     bad traffic. Pressing L to reload config also prints parser/build output
     to the terminal. Route diagnostics into a bounded in-memory log (shown on
-    the Log/status page) or suppress/rate-limit them in GUI mode.
+    the Lst/status page) or suppress/rate-limit them in GUI mode.
 
 12. [ ] InputStr() leaks its ncurses window on every call. (MEDIUM)
     pages/src/draw_common.cpp:114-171.
@@ -218,11 +218,11 @@ BUGS / CORRECTNESS
 14. [ ] Small terminals cause unsigned underflow and chart divide-by-zero /
        high-rate overflow. (MEDIUM)
     pages/src/page_view.cpp:44,51; pages/src/page_ifaces.cpp:55,62;
-    pages/src/page_stats.cpp:92,99; pages/src/page_log.cpp:42,59-63;
+    pages/src/page_stats.cpp:92,99; pages/src/page_list.cpp:42,59-63;
     pages/src/page_help.cpp:34,84; pages/src/page_raw.cpp:48,224;
     pages/src/chart.cpp:117-145,221-260.
     - rows-5, rows-2, and rows-1 calculations wrap to huge uint32 values when
-      rows < 5, and page_log's m_pktViewRowCount can underflow. Several loops
+      rows < 5, and page_list's m_pktViewRowCount can underflow. Several loops
       then iterate over enormous ranges or produce invalid coordinates.
     - Chart() computes `(yIntervalCnt * yIntervalVal) / plotRows` with integer
       division; plotRows can be zero on a short terminal (division by zero),
@@ -246,8 +246,8 @@ BUGS / CORRECTNESS
     babyshark's menu geometry helpers) and clamp widths.
 
 16. [ ] Decode-view scrolling uses stale/hardcoded row counts. (LOW/MEDIUM)
-    pages/src/page_log.cpp:196-204; pages/src/page_raw.cpp:197-200.
-    m_pktDataRows is not updated for PacketViewDecode (the PageLog
+    pages/src/page_list.cpp:196-204; pages/src/page_raw.cpp:197-200.
+    m_pktDataRows is not updated for PacketViewDecode (the PageList
     assignment is commented out) and PageRaw hardcodes 50. CtrlEnd/PageDown
     therefore scroll using stale/hardcoded counts. Compute the actual number
     of decode lines (or bound scrolling by pkt.size()) per selected packet.
@@ -345,7 +345,7 @@ DOCUMENTATION / CONFIG FORMAT
     Tab/Ctrl/zoom/W/F/?, and fixes the pcap-filter URL.
     README.md claims ARP/Bluetooth/WiFi monitoring and test packet
     generation/transmittal, but this XML build's pages are IF, L2/L3, Raw,
-    Log, Stat, Opts, Help and there is no transmit page; it also lists
+    Lst, Stat, Opts, Help and there is no transmit page; it also lists
     libpcap >= 1.0 while pcap_iface_mgr uses pcap_set_immediate_mode()
     (libpcap >= 1.5). The test section does not describe the actual
     packet_tests/signal_tests targets, and the XML config schema, search
