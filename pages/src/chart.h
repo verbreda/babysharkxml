@@ -75,7 +75,7 @@ class Chart
     int axisColor = 0;
     int dataColor = 0;
 
-    void DrawMark(WINDOW *pWin,
+    static void DrawMark(WINDOW *pWin,
         uint32_t rprev,
         uint32_t r,
         uint32_t rnext,

@@ -57,9 +57,9 @@ class PktParserCfg
 
   private:
     PktParserCfgFormat *ParseFormat(XMLElement *pFormatNode);
-    PktParserCfgField *ParseField(PktParserCfgFormat *pFormat,
+    static PktParserCfgField *ParseField(PktParserCfgFormat *pFormat,
         XMLElement *pFieldNode);
-    PktParserCfgDecision *ParseDecision(PktParserCfgFormat *pFormat,
+    static PktParserCfgDecision *ParseDecision(PktParserCfgFormat *pFormat,
         XMLElement *pDecisionNode);
 
   public:

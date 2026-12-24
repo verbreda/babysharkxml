@@ -55,8 +55,8 @@ class PktBuilder
         const PktBuilder &pktBuilder);
 
   private:
-    PktParserCfgNode *BuildFormatNode(PktParserCfgNode *pNode);
-    PktParserCfgNode *BuildDecisionNode(PktParserCfgNode *pNode,
+    static PktParserCfgNode *BuildFormatNode(PktParserCfgNode *pNode);
+    static PktParserCfgNode *BuildDecisionNode(PktParserCfgNode *pNode,
         PktData *pData);
     PktParserCfgNode *BuildFieldNode(PktParserCfgNode *pNode, PktData *pData);
 };

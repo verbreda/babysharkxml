@@ -67,7 +67,8 @@ class StreamList
     void RemoveOld(uint64_t ageMS);
 
   private:
-    void updateEntry(struct StreamItem *pItem, std::unique_ptr<PktData> pPktData);
+    static void updateEntry(struct StreamItem *pItem,
+        std::unique_ptr<PktData> pPktData);
     void addEntry(std::unique_ptr<PktData> pPktData);
 
   public:
