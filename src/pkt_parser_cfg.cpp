@@ -25,8 +25,8 @@
 #include "pkt_parser_cfg.h"
 
 #include "common.h"
+#include "logstore.h"
 #include <algorithm>
-#include <iostream>
 #include <limits>
 #include <string>
 
@@ -49,11 +49,11 @@ PktParserCfgFormat *PktParserCfg::ParseFormat(XMLElement *pFormatNode)
 
     if (XML_SUCCESS != pFormatNode->QueryStringAttribute("name", &formatName))
     {
-        std::cerr << "Format node missing name attribute" << std::endl;
+        LogError("parser") << "Format node missing name attribute";
         return NULL;
     }
 
-    // std::cout << "Parsing format " << std::string(formatName) << std::endl;
+    // LogDebug("parser") << "Parsing format " << std::string(formatName);
 
     PktParserCfgFormat *pFormat = new PktParserCfgFormat(formatName);
 
@@ -125,8 +125,8 @@ PktParserCfgFormat *PktParserCfg::ParseFormat(XMLElement *pFormatNode)
         }
         else
         {
-            std::cerr << "Error: invalid element type -- " << pChildNode->Name()
-                      << std::endl;
+            LogError("parser")
+                << "Error: invalid element type -- " << pChildNode->Name();
             return NULL;
         }
 
@@ -161,22 +161,22 @@ PktParserCfgField *PktParserCfg::ParseField(PktParserCfgFormat *pFormat,
     nodeName = pNode->Attribute("name");
     if (!nodeName)
     {
-        std::cerr << "ERROR: node missing name attribute" << std::endl;
+        LogError("parser") << "ERROR: node missing name attribute";
         return NULL;
     }
 
     nodeType = pNode->Attribute("type");
     if (!nodeType)
     {
-        std::cerr << std::string(pNode->Name())
-                  << "ERROR: node missing type attribute" << std::endl;
+        LogError("parser") << std::string(pNode->Name())
+                           << "ERROR: node missing type attribute";
         return NULL;
     }
     const DataType_t dataType = DataTypeFromString(nodeType);
     if (dataType == DataTypeUnknown)
     {
-        std::cerr << "ERROR: unsupported field type " << nodeType
-                  << " for field " << nodeName << std::endl;
+        LogError("parser") << "ERROR: unsupported field type " << nodeType
+                           << " for field " << nodeName;
         return nullptr;
     }
 
@@ -188,16 +188,16 @@ PktParserCfgField *PktParserCfg::ParseField(PktParserCfgFormat *pFormat,
     if (nodeFormat[0] != '\0' && std::string(nodeFormat) != "default" &&
         DataFormatFromString(nodeFormat) == DataFormatUnknown)
     {
-        std::cerr << "ERROR: unsupported field format " << nodeFormat
-                  << " for field " << nodeName << std::endl;
+        LogError("parser") << "ERROR: unsupported field format " << nodeFormat
+                           << " for field " << nodeName;
         return nullptr;
     }
 
     lengthField = pNode->Attribute("lengthField");
     if (lengthField != nullptr && lengthField[0] == '\0')
     {
-        std::cerr << "ERROR: empty lengthField for field " << nodeName
-                  << std::endl;
+        LogError("parser")
+            << "ERROR: empty lengthField for field " << nodeName;
         return nullptr;
     }
 
@@ -208,8 +208,9 @@ PktParserCfgField *PktParserCfg::ParseField(PktParserCfgFormat *pFormat,
         static_cast<uint32_t>(hasLengthBits);
     if (lengthModes > 1)
     {
-        std::cerr << "ERROR: field " << nodeName
-                  << " specifies multiple length attributes" << std::endl;
+        LogError("parser")
+            << "ERROR: field " << nodeName
+            << " specifies multiple length attributes";
         return nullptr;
     }
 
@@ -221,8 +222,8 @@ PktParserCfgField *PktParserCfg::ParseField(PktParserCfgFormat *pFormat,
     {
         if (lengthBytes > std::numeric_limits<uint32_t>::max() / 8)
         {
-            std::cerr << "ERROR: lengthBytes is too large for field "
-                      << nodeName << std::endl;
+            LogError("parser")
+                << "ERROR: lengthBytes is too large for field " << nodeName;
             return nullptr;
         }
         lengthBits = lengthBytes * 8;
@@ -233,24 +234,23 @@ PktParserCfgField *PktParserCfg::ParseField(PktParserCfgFormat *pFormat,
     }
     else if (hasLengthBytes || hasLengthBits)
     {
-        std::cerr << "ERROR: invalid length attribute for field " << nodeName
-                  << std::endl;
+        LogError("parser")
+            << "ERROR: invalid length attribute for field " << nodeName;
         return nullptr;
     }
     else
     {
-        std::cout
+        LogWarning("parser")
             << "WARNING: " << std::string(pNode->Name())
-            << " node missing lengthBytes, lengthBits, or lengthField attribute"
-            << std::endl
-            << "Will default to remaining length of packet" << std::endl;
+            << " node missing lengthBytes, lengthBits, or lengthField attribute; "
+               "will default to remaining length of packet";
     }
 
     if (lengthField == nullptr &&
         lengthBits > ETH_MAX_PKT_LEN_B * 8u)
     {
-        std::cerr << "ERROR: field " << nodeName
-                  << " exceeds maximum packet size" << std::endl;
+        LogError("parser") << "ERROR: field " << nodeName
+                           << " exceeds maximum packet size";
         return nullptr;
     }
 
@@ -260,16 +260,17 @@ PktParserCfgField *PktParserCfg::ParseField(PktParserCfgFormat *pFormat,
     {
         if (lengthField != NULL)
         {
-            std::cerr << "ERROR: field " << nodeName << " of type " << nodeType
-                      << " cannot use lengthField; only bytearray fields may "
-                         "have dynamic lengths"
-                      << std::endl;
+            LogError("parser")
+                << "ERROR: field " << nodeName << " of type " << nodeType
+                << " cannot use lengthField; only bytearray fields may "
+                   "have dynamic lengths";
             return nullptr;
         }
         if (!hasExplicitLength)
         {
-            std::cerr << "ERROR: field " << nodeName << " of type " << nodeType
-                      << " requires lengthBytes or lengthBits" << std::endl;
+            LogError("parser")
+                << "ERROR: field " << nodeName << " of type " << nodeType
+                << " requires lengthBytes or lengthBits";
             return nullptr;
         }
 
@@ -288,16 +289,18 @@ PktParserCfgField *PktParserCfg::ParseField(PktParserCfgFormat *pFormat,
         case DataTypeInteger:
             if ((lengthBits == 0) || (lengthBits > 32))
             {
-                std::cerr << "ERROR: signed field " << nodeName
-                          << " must be 1-32 bits wide" << std::endl;
+                LogError("parser")
+                    << "ERROR: signed field " << nodeName
+                    << " must be 1-32 bits wide";
                 return nullptr;
             }
             break;
         case DataTypeUnsigned:
             if ((lengthBits == 0) || (lengthBits > 64))
             {
-                std::cerr << "ERROR: unsigned field " << nodeName
-                          << " must be 1-64 bits wide" << std::endl;
+                LogError("parser")
+                    << "ERROR: unsigned field " << nodeName
+                    << " must be 1-64 bits wide";
                 return nullptr;
             }
             break;
@@ -307,9 +310,9 @@ PktParserCfgField *PktParserCfg::ParseField(PktParserCfgFormat *pFormat,
 
         if ((requiredBits != 0) && (lengthBits != requiredBits))
         {
-            std::cerr << "ERROR: field " << nodeName << " of type " << nodeType
-                      << " must be " << requiredBits << " bits wide, got "
-                      << lengthBits << std::endl;
+            LogError("parser") << "ERROR: field " << nodeName << " of type "
+                               << nodeType << " must be " << requiredBits
+                               << " bits wide, got " << lengthBits;
             return nullptr;
         }
     }
@@ -365,7 +368,7 @@ PktParserCfgField *PktParserCfg::ParseField(PktParserCfgFormat *pFormat,
         pNewField->SetColor(color);
     }
 
-    std::cout << "\tAdded field " << std::string(nodeName) << std::endl;
+    LogDebug("parser") << "Added field " << std::string(nodeName);
 
     return pNewField;
 }
@@ -384,7 +387,7 @@ PktParserCfgDecision *PktParserCfg::ParseDecision(PktParserCfgFormat *pFormat,
     nodeName = pNode->Attribute("name");
     if (!nodeName)
     {
-        std::cerr << "ERROR: node missing name attribute" << std::endl;
+        LogError("parser") << "ERROR: node missing name attribute";
         return NULL;
     }
 
@@ -392,9 +395,9 @@ PktParserCfgDecision *PktParserCfg::ParseDecision(PktParserCfgFormat *pFormat,
     compareValueStr = pNode->Attribute("compareValue");
     if (compareFieldStr == nullptr || compareValueStr == nullptr)
     {
-        std::cerr << "ERROR: decision node requires compareField and "
-                     "compareValue attributes"
-                  << std::endl;
+        LogError("parser")
+            << "ERROR: decision node requires compareField and "
+               "compareValue attributes";
         return nullptr;
     }
 
@@ -419,20 +422,20 @@ PktParserCfgDecision *PktParserCfg::ParseDecision(PktParserCfgFormat *pFormat,
         trueNextString,
         falseNextString);
 
-    std::cout << "\tAdded decision " << std::string(nodeName) << std::endl;
+    LogDebug("parser") << "Added decision " << std::string(nodeName);
 
     return pNewDecision;
 }
 
 int PktParserCfg::LoadFile(const std::string &filePath)
 {
-    std::cout << "Loading config from " << filePath << std::endl;
+    LogInfo("parser") << "Loading config from " << filePath;
 
     XMLDocument doc;
     XMLError xmlResult = doc.LoadFile(filePath.c_str());
     if (xmlResult != XML_SUCCESS)
     {
-        doc.PrintError();
+        LogError("parser") << doc.ErrorStr();
         return -1;
     }
 
@@ -455,11 +458,11 @@ int PktParserCfg::LoadFile(const std::string &filePath)
 
 int PktParserCfg::ProcessConfig(void)
 {
-    std::cout << "Processing config..." << std::endl;
+    LogInfo("parser") << "Processing config...";
 
     for (PktParserCfgNode *pNode: m_allNodes)
     {
-        std::cout << "\t" << pNode->FullName() << std::endl;
+        LogDebug("parser") << pNode->FullName();
 
         if ([[maybe_unused]] PktParserCfgFormat *pFormat =
                 dynamic_cast<PktParserCfgFormat *>(pNode))
@@ -480,23 +483,24 @@ int PktParserCfg::ProcessConfig(void)
                 if (pNextNode)
                 {
                     pFieldPtr->SetNext(pNextNode);
-                    std::cout << "\t\tLinked next node to "
-                              << pFieldPtr->NextString() << std::endl;
+                    LogDebug("parser")
+                        << "Linked next node to " << pFieldPtr->NextString();
                 }
                 else
                 {
-                    std::cerr << "ERROR could not find field next node named "
-                              << pFieldPtr->NextString() << std::endl;
+                    LogError("parser")
+                        << "ERROR could not find field next node named "
+                        << pFieldPtr->NextString();
                     return -1;
                 }
             }
             else
             {
                 pFieldPtr->SetNext(NULL);
-                std::cout << "WARNING: field " << pFieldPtr->FullName()
-                          << " has no implicit or explicit next node defined. "
-                             "Processing will stop here"
-                          << std::endl;
+                LogWarning("parser")
+                    << "WARNING: field " << pFieldPtr->FullName()
+                    << " has no implicit or explicit next node defined. "
+                       "Processing will stop here";
             }
 
             if (pFieldPtr->LengthString() != "")
@@ -506,8 +510,9 @@ int PktParserCfg::ProcessConfig(void)
                     FindMutableNodeByName(pFieldPtr->LengthString());
                 if (!pLengthNode)
                 {
-                    std::cerr << "ERROR could not find length node named "
-                              << pFieldPtr->LengthString() << std::endl;
+                    LogError("parser")
+                        << "ERROR could not find length node named "
+                        << pFieldPtr->LengthString();
                     return -1;
                 }
 
@@ -516,9 +521,9 @@ int PktParserCfg::ProcessConfig(void)
                 if (pLengthField == nullptr ||
                     pLengthField->DataType() != DataTypeUnsigned)
                 {
-                    std::cerr << "ERROR length node "
-                              << pFieldPtr->LengthString()
-                              << " must be an unsigned field" << std::endl;
+                    LogError("parser") << "ERROR length node "
+                                       << pFieldPtr->LengthString()
+                                       << " must be an unsigned field";
                     return -1;
                 }
 
@@ -539,23 +544,24 @@ int PktParserCfg::ProcessConfig(void)
                 if (pTrueNextNode)
                 {
                     pDecisionPtr->SetTrueNext(pTrueNextNode);
-                    std::cout << "\t\tLinked true next node to "
-                              << pDecisionPtr->TrueNextStr() << std::endl;
+                    LogDebug("parser")
+                        << "Linked true next node to "
+                        << pDecisionPtr->TrueNextStr();
                 }
                 else
                 {
-                    std::cerr
+                    LogError("parser")
                         << "ERROR could not find decision true next node named "
-                        << pDecisionPtr->TrueNextStr() << std::endl;
+                        << pDecisionPtr->TrueNextStr();
                     return -1;
                 }
             }
             else
             {
-                std::cout << "WARNING: decision " << pDecisionPtr->FullName()
-                          << " has no true next node defined. Processing will "
-                             "stop here."
-                          << std::endl;
+                LogWarning("parser")
+                    << "WARNING: decision " << pDecisionPtr->FullName()
+                    << " has no true next node defined. Processing will "
+                       "stop here.";
             }
 
             if (pDecisionPtr->FalseNextStr() == "DONE")
@@ -569,23 +575,24 @@ int PktParserCfg::ProcessConfig(void)
                 if (pFalseNextNode)
                 {
                     pDecisionPtr->SetFalseNext(pFalseNextNode);
-                    std::cout << "\t\tLinked false next node to "
-                              << pDecisionPtr->FalseNextStr() << std::endl;
+                    LogDebug("parser")
+                        << "Linked false next node to "
+                        << pDecisionPtr->FalseNextStr();
                 }
                 else
                 {
-                    std::cerr << "ERROR could not find decision false next "
-                                 "node named "
-                              << pDecisionPtr->FalseNextStr() << std::endl;
+                    LogError("parser")
+                        << "ERROR could not find decision false next node named "
+                        << pDecisionPtr->FalseNextStr();
                     return -1;
                 }
             }
             else
             {
-                std::cout << "WARNING: decision " << pDecisionPtr->FullName()
-                          << " has no implicit or explicit false next node "
-                             "defined. Processing will stop here."
-                          << std::endl;
+                LogWarning("parser")
+                    << "WARNING: decision " << pDecisionPtr->FullName()
+                    << " has no implicit or explicit false next node defined. "
+                       "Processing will stop here.";
             }
 
             if (pDecisionPtr->CompareFieldStr() != "")
@@ -596,9 +603,10 @@ int PktParserCfg::ProcessConfig(void)
                             pDecisionPtr->CompareFieldStr()));
                 if (!pFieldPtr)
                 {
-                    std::cerr << "ERROR could not find decision compare field "
-                                 "node named "
-                              << pDecisionPtr->CompareFieldStr() << std::endl;
+                    LogError("parser")
+                        << "ERROR could not find decision compare field node "
+                           "named "
+                        << pDecisionPtr->CompareFieldStr();
                     return -1;
                 }
 
@@ -607,10 +615,10 @@ int PktParserCfg::ProcessConfig(void)
                 if (0 !=
                     compareValue.FromString(pDecisionPtr->CompareValueStr()))
                 {
-                    std::cerr << "ERROR: could not parse compare value "
-                              << pDecisionPtr->CompareValueStr()
-                              << " for decision " << pDecisionPtr->FullName()
-                              << std::endl;
+                    LogError("parser")
+                        << "ERROR: could not parse compare value "
+                        << pDecisionPtr->CompareValueStr() << " for decision "
+                        << pDecisionPtr->FullName();
                     return -1;
                 }
 
@@ -618,8 +626,9 @@ int PktParserCfg::ProcessConfig(void)
             }
             else
             {
-                std::cout << "WARNING: decision " << pDecisionPtr->FullName()
-                          << " has no compare field defined." << std::endl;
+                LogWarning("parser")
+                    << "WARNING: decision " << pDecisionPtr->FullName()
+                    << " has no compare field defined.";
                 return -1;
             }
         }
@@ -628,8 +637,8 @@ int PktParserCfg::ProcessConfig(void)
     m_pStartNode = FindMutableNodeByName("eth.dst-mac");
     if (m_pStartNode == nullptr)
     {
-        std::cerr << "ERROR: parser config has no eth.dst-mac start field"
-                  << std::endl;
+        LogError("parser")
+            << "ERROR: parser config has no eth.dst-mac start field";
         return -1;
     }
 

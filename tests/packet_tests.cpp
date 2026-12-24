@@ -1,6 +1,7 @@
 #include "config.h"
 #include "data.h"
 #include "ipv6_address.h"
+#include "logstore.h"
 #include "pkt_builder.h"
 #include "pkt_data.h"
 #include "pkt_parser.h"
@@ -95,6 +96,37 @@ int main()
         }
         Check(builtinViews.ValidateViewFields(&builtinParser) == STATUS_OK,
             "checked-in view configs reference an unknown data field");
+
+        // The in-memory log store is bounded, preserves chronological order,
+        // and records severity/module/message metadata.
+        {
+            LogStore &store = GetLogStore();
+            store.Clear();
+            Check(store.Count() == 0, "log store did not clear");
+            LogWarning("test") << "warning " << 42;
+            LogError("test") << "error";
+            std::vector<LogRecord> records = store.Snapshot();
+            Check(records.size() == 2 &&
+                    records[0].severity == LogSeverity::Warning &&
+                    records[0].module == "test" &&
+                    records[0].message == "warning 42" &&
+                    records[1].severity == LogSeverity::Error,
+                "log store did not record structured messages");
+
+            for (uint32_t idx = 0; idx < LOG_MESSAGE_MAX_COUNT + 5; idx++)
+            {
+                GetLogStore().Add(LogSeverity::Info,
+                    "ring",
+                    "entry-" + std::to_string(idx));
+            }
+            records = store.Snapshot();
+            Check(records.size() == LOG_MESSAGE_MAX_COUNT &&
+                    records.front().message == "entry-5" &&
+                    records.back().message ==
+                        "entry-" + std::to_string(LOG_MESSAGE_MAX_COUNT + 4),
+                "log store ring buffer ordering or bounds are incorrect");
+            store.Clear();
+        }
 
         // Decode an IGMPv3 report with one source and one 32-bit word of
         // auxiliary data. Aux Data Len is specified in words, not bytes.
@@ -255,11 +287,22 @@ int main()
         // length or reading beyond the captured bytes.
         std::vector<uint8_t> invalidIhl = packet;
         invalidIhl[6] = 0x44;
+        GetLogStore().Clear();
         Check(!PktParser::ParsePkt(&parser,
                   0,
                   invalidIhl.data(),
                   static_cast<uint32_t>(invalidIhl.size())),
             "IPv4 IHL below five was accepted");
+        {
+            const std::vector<LogRecord> parseLogs =
+                GetLogStore().Snapshot();
+            Check(parseLogs.size() == 1 &&
+                    parseLogs[0].severity == LogSeverity::Error &&
+                    parseLogs[0].module == "parser" &&
+                    parseLogs[0].message.find("IPv4 IHL") !=
+                        std::string::npos,
+                "parser error was not routed to the log store");
+        }
         Check(!PktParser::ParsePkt(&parser, 0, packet.data(), 10),
             "truncated IPv4 options were accepted");
         Check(!PktParser::ParsePkt(&parser,

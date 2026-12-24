@@ -23,10 +23,11 @@
 #include "common.h"
 #include "data.h"
 #include "draw_common.h"
+#include "logstore.h"
 #include "pages.h"
+#include <cstdio>
 #include <cstdlib>
 #include <exception>
-#include <iostream>
 #include <string>
 #include <thread>
 
@@ -36,12 +37,15 @@
 
 static void printUsage(const char *pProgName)
 {
-    std::cout << "Usage: " << pProgName << " [options] [config-file]\n"
-              << "Options:\n"
-              << "  -h, --help        show this help and exit\n"
-              << "  -v, --version     show the version and exit\n"
-              << "      --no-color    disable terminal colors\n"
-              << "  config-file       optional XML configuration file to load\n";
+    const std::string usage =
+        "Usage: " + std::string(pProgName) + " [options] [config-file]\n"
+        "Options:\n"
+        "  -h, --help        show this help and exit\n"
+        "  -v, --version     show the version and exit\n"
+        "      --no-color    disable terminal colors\n"
+        "  config-file       optional XML configuration file to load\n";
+    LogInfo("main") << usage;
+    std::fputs(usage.c_str(), stdout);
 }
 
 static std::terminate_handler g_previousTerminateHandler = nullptr;
@@ -76,7 +80,8 @@ int main(int argc, char *argv[])
         }
         else if (!endOfOptions && ((arg == "-v") || (arg == "--version")))
         {
-            std::cout << VERSION << std::endl;
+            LogInfo("main") << VERSION;
+            std::fputs(VERSION "\n", stdout);
             return 0;
         }
         else if (!endOfOptions &&
@@ -86,13 +91,15 @@ int main(int argc, char *argv[])
         }
         else if (!endOfOptions && !arg.empty() && (arg[0] == '-'))
         {
-            std::cerr << "Unknown option: " << arg << std::endl;
+            LogError("main") << "Unknown option: " << arg;
+            std::fprintf(stderr, "Unknown option: %s\n", arg.c_str());
             printUsage(argv[0]);
             return 1;
         }
         else if (!configPath.empty())
         {
-            std::cerr << "Unexpected argument: " << arg << std::endl;
+            LogError("main") << "Unexpected argument: " << arg;
+            std::fprintf(stderr, "Unexpected argument: %s\n", arg.c_str());
             printUsage(argv[0]);
             return 1;
         }
@@ -108,7 +115,8 @@ int main(int argc, char *argv[])
 
     if (!InstallTerminationSignalHandlers())
     {
-        std::cerr << "Unable to install termination signal handlers\n";
+        LogError("main") << "Unable to install termination signal handlers";
+        std::fputs("Unable to install termination signal handlers\n", stderr);
         return 1;
     }
 

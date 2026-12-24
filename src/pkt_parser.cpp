@@ -23,8 +23,8 @@
  ******************************************************************************/
 
 #include "pkt_parser.h"
+#include "logstore.h"
 #include "pkt_data.h"
-#include <iostream>
 #include <limits>
 
 std::unique_ptr<PktData> PktParser::ParsePkt(const PktParserCfg *pParserCfg,
@@ -50,15 +50,15 @@ std::unique_ptr<PktData> PktParser::ParsePkt(const PktParserCfg *pParserCfg,
         // graphs while allowing repeated array fields in valid definitions.
         if (++steps > 100000)
         {
-            std::cerr << "ERROR: parser configuration did not terminate"
-                      << std::endl;
+            LogError("parser")
+                << "ERROR: parser configuration did not terminate";
             return nullptr;
         }
 
         if (totalBitOffset > packetBits)
         {
-            std::cerr << "ERROR: parser bit offset exceeded packet length"
-                      << std::endl;
+            LogError("parser")
+                << "ERROR: parser bit offset exceeded packet length";
             return nullptr;
         }
 
@@ -78,8 +78,9 @@ std::unique_ptr<PktData> PktParser::ParsePkt(const PktParserCfg *pParserCfg,
                     pField->LengthNode()->NodeType() !=
                         PktParserCfgNodeTypeField)
                 {
-                    std::cerr << "ERROR: invalid length field configuration for "
-                              << pField->FullName() << std::endl;
+                    LogError("parser")
+                        << "ERROR: invalid length field configuration for "
+                        << pField->FullName();
                     return nullptr;
                 }
 
@@ -88,8 +89,8 @@ std::unique_ptr<PktData> PktParser::ParsePkt(const PktParserCfg *pParserCfg,
                 if (pLengthField == nullptr ||
                     pLengthField->DataType() != DataTypeUnsigned)
                 {
-                    std::cerr << "ERROR: length node is not an unsigned field"
-                              << std::endl;
+                    LogError("parser")
+                        << "ERROR: length node is not an unsigned field";
                     return nullptr;
                 }
 
@@ -101,8 +102,9 @@ std::unique_ptr<PktData> PktParser::ParsePkt(const PktParserCfg *pParserCfg,
                 }
                 catch (const std::exception &)
                 {
-                    std::cerr << "ERROR: invalid length value for field "
-                              << pField->FullName() << std::endl;
+                    LogError("parser")
+                        << "ERROR: invalid length value for field "
+                        << pField->FullName();
                     return nullptr;
                 }
 
@@ -110,8 +112,8 @@ std::unique_ptr<PktData> PktParser::ParsePkt(const PktParserCfg *pParserCfg,
                 {
                     if (lengthValue < 5)
                     {
-                        std::cerr << "ERROR: IPv4 IHL is below its minimum"
-                                  << std::endl;
+                        LogError("parser")
+                            << "ERROR: IPv4 IHL is below its minimum";
                         return nullptr;
                     }
                     lengthBits = 32 * (lengthValue - 5);
@@ -120,8 +122,8 @@ std::unique_ptr<PktData> PktParser::ParsePkt(const PktParserCfg *pParserCfg,
                 {
                     if (lengthValue < 8)
                     {
-                        std::cerr << "ERROR: UDP length is below its header size"
-                                  << std::endl;
+                        LogError("parser")
+                            << "ERROR: UDP length is below its header size";
                         return nullptr;
                     }
                     lengthBits = 8 * (lengthValue - 8);
@@ -148,8 +150,9 @@ std::unique_ptr<PktData> PktParser::ParsePkt(const PktParserCfg *pParserCfg,
             if (static_cast<uint64_t>(lengthBits) >
                 packetBits - totalBitOffset)
             {
-                std::cerr << "ERROR: field " << pField->FullName()
-                          << " extends past packet length" << std::endl;
+                LogError("parser")
+                    << "ERROR: field " << pField->FullName()
+                    << " extends past packet length";
                 return nullptr;
             }
 
@@ -167,8 +170,8 @@ std::unique_ptr<PktData> PktParser::ParsePkt(const PktParserCfg *pParserCfg,
             if (pDecision->CompareFieldStr().empty() ||
                 !pPktData->HasField(pDecision->CompareFieldStr()))
             {
-                std::cerr << "ERROR: decision compare field is missing"
-                          << std::endl;
+                LogError("parser")
+                    << "ERROR: decision compare field is missing";
                 return nullptr;
             }
 
@@ -179,7 +182,7 @@ std::unique_ptr<PktData> PktParser::ParsePkt(const PktParserCfg *pParserCfg,
         }
         else
         {
-            std::cerr << "ERROR: unknown parser node type" << std::endl;
+            LogError("parser") << "ERROR: unknown parser node type";
             return nullptr;
         }
     }

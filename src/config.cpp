@@ -23,11 +23,11 @@ SOFTWARE.
 */
 
 #include "config.h"
+#include "logstore.h"
 #include "pkt_parser_cfg.h"
 #include "pktstats.h"
 #include "theme.h"
 #include "tinyxml2.h"
-#include <iostream>
 #include <regex>
 #include <string>
 #include <vector>
@@ -87,8 +87,8 @@ Status_t ConfigData::LoadTablesFromXmlFile(const std::string &filePath)
         const char *pTableName = pTable->Attribute("name");
         if (pTableName == NULL)
         {
-            std::cerr << "ERROR: table missing name attribute in " << filePath
-                      << std::endl;
+            LogError("config") << "ERROR: table missing name attribute in "
+                               << filePath;
             cleanup();
             return STATUS_ERROR;
         }
@@ -105,8 +105,9 @@ Status_t ConfigData::LoadTablesFromXmlFile(const std::string &filePath)
                     XML_SUCCESS ||
                 fieldWidth == 0)
             {
-                std::cerr << "ERROR: table " << pTableName
-                          << " has a column with an invalid width" << std::endl;
+                LogError("config")
+                    << "ERROR: table " << pTableName
+                    << " has a column with an invalid width";
                 cleanup();
                 return STATUS_ERROR;
             }
@@ -114,8 +115,9 @@ Status_t ConfigData::LoadTablesFromXmlFile(const std::string &filePath)
             XMLElement *pField1 = pColumn->FirstChildElement("field");
             if (pField1 == NULL)
             {
-                std::cerr << "ERROR: table " << pTableName
-                          << " has a column without a field" << std::endl;
+                LogError("config")
+                    << "ERROR: table " << pTableName
+                    << " has a column without a field";
                 cleanup();
                 return STATUS_ERROR;
             }
@@ -155,8 +157,8 @@ Status_t ConfigData::LoadTablesFromXmlFile(const std::string &filePath)
 
             if (pNewTableField == NULL)
             {
-                std::cerr << "ERROR: unable to add field to table "
-                          << pTableName << std::endl;
+                LogError("config") << "ERROR: unable to add field to table "
+                                   << pTableName;
                 cleanup();
                 return STATUS_ERROR;
             }
@@ -203,8 +205,8 @@ Status_t ConfigData::ValidateViewFields(const PktParserCfg *pParserCfg) const
 {
     if (pParserCfg == nullptr)
     {
-        std::cerr << "ERROR: no parser configuration for view validation"
-                  << std::endl;
+        LogError("config")
+            << "ERROR: no parser configuration for view validation";
         return STATUS_ERROR;
     }
 
@@ -249,17 +251,17 @@ Status_t ConfigData::ValidateViewFields(const PktParserCfg *pParserCfg) const
                     }
                     catch (const std::regex_error &)
                     {
-                        std::cerr << "ERROR: invalid regex in table "
-                                  << pTable->GetName() << ": " << data
-                                  << std::endl;
+                        LogError("config")
+                            << "ERROR: invalid regex in table "
+                            << pTable->GetName() << ": " << data;
                         return STATUS_ERROR;
                     }
                 }
 
-                std::cerr << "ERROR: view data field '" << data
-                          << "' in table " << pTable->GetName()
-                          << " does not match any parser or stats field"
-                          << std::endl;
+                LogError("config")
+                    << "ERROR: view data field '" << data << "' in table "
+                    << pTable->GetName()
+                    << " does not match any parser or stats field";
                 return STATUS_ERROR;
             }
         }
@@ -340,8 +342,8 @@ Status_t ConfigData::LoadFromXmlFile(const std::string &filePath)
                 const char *pThemeName = pTheme->Attribute("name");
                 if (pThemeName == NULL)
                 {
-                    std::cerr << "ERROR: theme missing name attribute in "
-                              << filePath << std::endl;
+                    LogError("config")
+                        << "ERROR: theme missing name attribute in " << filePath;
                     return STATUS_ERROR;
                 }
 

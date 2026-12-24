@@ -23,6 +23,7 @@
  ******************************************************************************/
 
 #include "pkt_builder.h"
+#include "logstore.h"
 #include "pkt_data.h"
 #include "pkt_parser.h"
 #include <cstring>
@@ -89,8 +90,8 @@ void AutoFill(const PktParserCfg *pParser, PktData *pData)
             pParser->FindFieldByName("udp.length");
         if (pField == NULL)
         {
-            std::cerr << "ERROR: could not find udp.length field in parser cfg"
-                      << std::endl;
+            LogError("builder")
+                << "ERROR: could not find udp.length field in parser cfg";
             return;
         }
 
@@ -108,9 +109,8 @@ void AutoFill(const PktParserCfg *pParser, PktData *pData)
             pParser->FindFieldByName("ipv4.total-length");
         if (pField == NULL)
         {
-            std::cerr
-                << "ERROR: could not find ipv4.total-length field in parser cfg"
-                << std::endl;
+            LogError("builder")
+                << "ERROR: could not find ipv4.total-length field in parser cfg";
             return;
         }
 
@@ -125,9 +125,8 @@ void AutoFill(const PktParserCfg *pParser, PktData *pData)
                 pParser->FindFieldByName("ipv4.ihl");
             if (pIhlField == NULL)
             {
-                std::cerr
-                    << "ERROR: could not find ipv4.ihl field in parser cfg"
-                    << std::endl;
+                LogError("builder")
+                    << "ERROR: could not find ipv4.ihl field in parser cfg";
                 return;
             }
             ipIhlVal = pIhlField->DefaultValue();
@@ -150,13 +149,13 @@ const PktParserCfgNode *PktBuilder::BuildFormatNode(
         dynamic_cast<const PktParserCfgFormat *>(pNode);
     if (pFormatNode != NULL)
     {
-        std::cout << "Building format " << pFormatNode->Name() << std::endl;
+        LogDebug("builder") << "Building format " << pFormatNode->Name();
         pNextNode = pFormatNode->Start();
     }
     else
     {
-        std::cerr << "ERROR: converted node to format type: "
-                  << pNode->FullName() << std::endl;
+        LogError("builder")
+            << "ERROR: converted node to format type: " << pNode->FullName();
     }
     return pNextNode;
 }
@@ -172,12 +171,13 @@ const PktParserCfgNode *PktBuilder::BuildDecisionNode(
         dynamic_cast<const PktParserCfgDecision *>(pNode);
     if (pDecisionNode != NULL)
     {
-        std::cout << "Building decision " << pDecisionNode->Name() << std::endl;
+        LogDebug("builder")
+            << "Building decision " << pDecisionNode->Name();
 
         std::string cmpName = pDecisionNode->CompareFieldStr();
         if (cmpName == "")
         {
-            std::cerr << "Invalid compare field" << std::endl;
+            LogError("builder") << "Invalid compare field";
         }
         else
         {
@@ -189,8 +189,8 @@ const PktParserCfgNode *PktBuilder::BuildDecisionNode(
 
             if (pData->count(cmpName) == 0)
             {
-                std::cerr << "ERROR: missing compare field " << cmpName
-                          << std::endl;
+                LogError("builder")
+                    << "ERROR: missing compare field " << cmpName;
                 return NULL;
             }
 
@@ -208,8 +208,8 @@ const PktParserCfgNode *PktBuilder::BuildDecisionNode(
     }
     else
     {
-        std::cerr << "ERROR: converted node to decision type: "
-                  << pNode->FullName() << std::endl;
+        LogError("builder")
+            << "ERROR: converted node to decision type: " << pNode->FullName();
     }
     return pNextNode;
 }
@@ -232,7 +232,7 @@ const PktParserCfgNode *PktBuilder::BuildFieldNode(
             fieldName += "[" + std::to_string(index) + "]";
         }
 
-        std::cout << "Building field " << fieldName << std::endl;
+        LogDebug("builder") << "Building field " << fieldName;
 
         PktDataValue value;
         if (pData->count(fieldName) > 0)
@@ -250,16 +250,16 @@ const PktParserCfgNode *PktBuilder::BuildFieldNode(
         }
         else
         {
-            std::cerr << "WARNING: no value for field "
-                      << pFieldNode->FullName()
-                      << " and no default value defined" << std::endl;
+            LogWarning("builder")
+                << "WARNING: no value for field " << pFieldNode->FullName()
+                << " and no default value defined";
         }
         pNextNode = pFieldNode->Next();
     }
     else
     {
-        std::cerr << "ERROR: converted node to field type: "
-                  << pNode->FullName() << std::endl;
+        LogError("builder")
+            << "ERROR: converted node to field type: " << pNode->FullName();
     }
     return pNextNode;
 }
@@ -284,8 +284,8 @@ void PktBuilder::BuildPacket(const PktParserCfg *pParser, PktData *pData)
     {
         if (++steps > 100000)
         {
-            std::cerr << "ERROR: builder configuration did not terminate"
-                      << std::endl;
+            LogError("builder")
+                << "ERROR: builder configuration did not terminate";
             m_pktLengthBits = 0;
             return;
         }

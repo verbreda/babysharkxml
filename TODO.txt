@@ -183,16 +183,15 @@ BUGS / CORRECTNESS
     Tighten key counting, make ordered_hash_map::insert idempotent, catch the
     correct exceptions, and implement/hash bytearray bytes.
 
-11. [ ] Parser/reload diagnostics write to stdout/stderr while ncurses owns the
+11. [x] Parser/reload diagnostics write to stdout/stderr while ncurses owns the
        terminal. (MEDIUM)
-    src/pkt_parser.cpp:53,60,81,104,113,122,151,170; src/data.cpp:128,142,
-    338,345,354,383,490-505,541-567; src/pkt_parser_cfg.cpp many std::cout/
-    std::cerr calls.
-    Every malformed packet parsed by the capture thread prints parser errors
-    directly to std::cerr, corrupting the ncurses screen and flooding logs on
-    bad traffic. Pressing L to reload config also prints parser/build output
-    to the terminal. Route diagnostics into a bounded in-memory log (shown on
-    the Lst/status page) or suppress/rate-limit them in GUI mode.
+    FIXED: added a thread-safe bounded LogStore (src/logstore.{h,cpp}) and a
+    new Log page (pages/src/page_log.{h,cpp}) with Time, Severity, Module, and
+    Message columns. Parser, builder, config, data, and transmit diagnostics
+    now append to the in-memory log instead of writing std::cout/std::cerr or
+    stderr directly. CLI help/version/argument messages in main are also
+    recorded in the log and still written to stdout/stderr because they occur
+    before ncurses starts.
 
 12. [ ] InputStr() leaks its ncurses window on every call. (MEDIUM)
     pages/src/draw_common.cpp:114-171.
@@ -345,7 +344,7 @@ DOCUMENTATION / CONFIG FORMAT
     Tab/Ctrl/zoom/W/F/?, and fixes the pcap-filter URL.
     README.md claims ARP/Bluetooth/WiFi monitoring and test packet
     generation/transmittal, but this XML build's pages are IF, L2/L3, Raw,
-    Lst, Stat, Opts, Help and there is no transmit page; it also lists
+    Lst, Log, Stat, Opts, Help and there is no transmit page; it also lists
     libpcap >= 1.0 while pcap_iface_mgr uses pcap_set_immediate_mode()
     (libpcap >= 1.5). The test section does not describe the actual
     packet_tests/signal_tests targets, and the XML config schema, search

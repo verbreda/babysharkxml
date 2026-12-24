@@ -26,6 +26,7 @@ SOFTWARE.
 
 #include "common.h"
 #include "config.h"
+#include "logstore.h"
 #include "pktlist.h"
 #include "pkt_parser.h"
 #include "streamlist.h"
@@ -33,7 +34,6 @@ SOFTWARE.
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
-#include <iostream>
 #include <map>
 #include <memory>
 #include <utility>
@@ -123,8 +123,8 @@ Status_t Data::LoadInterfaces()
     {
         std::lock_guard<std::recursive_mutex> lock(m_ifaceMutex);
         m_lastQueryError = discoveryError;
-        fprintf(stderr, "Unable to query interfaces: %s\n",
-            m_lastQueryError.c_str());
+        LogError("data") << "Unable to query interfaces: "
+                         << m_lastQueryError;
         return STATUS_ERROR;
     }
 
@@ -137,8 +137,8 @@ Status_t Data::LoadInterfaces()
         {
             m_lastQueryError = "interface discovery failed";
         }
-        fprintf(stderr, "Unable to query interfaces: %s\n",
-            m_lastQueryError.c_str());
+        LogError("data") << "Unable to query interfaces: "
+                         << m_lastQueryError;
         return status;
     }
 
@@ -333,15 +333,15 @@ Status_t Data::OpenInterface(size_t idx)
     }
     if (session->is_open())
     {
-        fprintf(stderr, "Port %s is already open\n", info.name.c_str());
+        LogError("data") << "Port " << info.name << " is already open";
         return STATUS_ERROR;
     }
 
     Status_t status = FromLibStatus(m_ifaceManager.open(info.name));
     if (status != STATUS_OK)
     {
-        fprintf(stderr, "Failed to open port %s: %s\n",
-            info.name.c_str(), m_ifaceManager.last_error().c_str());
+        LogError("data") << "Failed to open port " << info.name << ": "
+                         << m_ifaceManager.last_error();
         return status;
     }
 
@@ -349,8 +349,8 @@ Status_t Data::OpenInterface(size_t idx)
         m_ifaceManager.start_capture(info.name, captureCallback, this));
     if (status != STATUS_OK)
     {
-        fprintf(stderr, "Failed to start capture thread on %s: %s\n",
-            info.name.c_str(), m_ifaceManager.last_error().c_str());
+        LogError("data") << "Failed to start capture thread on " << info.name
+                         << ": " << m_ifaceManager.last_error();
         m_ifaceManager.close(info.name);
     }
     return status;
@@ -378,8 +378,8 @@ Status_t Data::SetCaptureFilter(size_t idx, const std::string &filter)
         m_ifaceManager.set_filter(info.name, filter));
     if (status != STATUS_OK)
     {
-        fprintf(stderr, "Couldn't set capture filter on %s: %s\n",
-            info.name.c_str(), m_ifaceManager.last_error().c_str());
+        LogError("data") << "Couldn't set capture filter on " << info.name
+                         << ": " << m_ifaceManager.last_error();
     }
     return status;
 }
@@ -485,7 +485,7 @@ Status_t Data::LoadConfig(void)
     std::vector<std::string> configFiles;
     for (const std::string &dir: ConfigDirs)
     {
-        std::cout << "Searching directory " + dir + "..." << std::endl;
+        LogInfo("data") << "Searching directory " << dir << "...";
         try
         {
             if (!fs::exists(dir) || !fs::is_directory(dir))
@@ -497,16 +497,15 @@ Status_t Data::LoadConfig(void)
                 if (entry.is_regular_file() && entry.path().extension() == ".xml")
                 {
                     fs::path filePath = entry.path();
-                    std::cout << "\tFound file " + filePath.string()
-                              << std::endl;
+                    LogDebug("data") << "Found file " << filePath.string();
                     configFiles.push_back(filePath.string());
                 }
             }
         }
         catch (const fs::filesystem_error &error)
         {
-            std::cerr << "ERROR: cannot read config directory " << dir
-                      << ": " << error.what() << std::endl;
+            LogError("data") << "ERROR: cannot read config directory " << dir
+                             << ": " << error.what();
             return STATUS_ERROR;
         }
     }

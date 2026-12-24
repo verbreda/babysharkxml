@@ -23,7 +23,7 @@
  ******************************************************************************/
 
 #include <algorithm>
-#include <iostream>
+#include <logstore.h>
 #include <memory>
 #include <pkt_transmit_cfg.h>
 #include <pkt_transmit_data.h>
@@ -45,13 +45,13 @@ int PktTransmitCfg::LoadFile(PktParserCfg *pParserCfg, std::string filePath)
     {
         return -1;
     }
-    // std::cout << "Loading transmit config from " << filePath << std::endl;
+    // LogDebug("transmit") << "Loading transmit config from " << filePath;
 
     XMLDocument doc;
     XMLError xmlResult = doc.LoadFile(filePath.c_str());
     if (xmlResult != XML_SUCCESS)
     {
-        doc.PrintError();
+        LogError("transmit") << doc.ErrorStr();
         return -1;
     }
 
@@ -64,7 +64,8 @@ int PktTransmitCfg::LoadFile(PktParserCfg *pParserCfg, std::string filePath)
 
         if (pName == NULL)
         {
-            std::cerr << "Transmit config missing name attribute " << std::endl;
+            LogError("transmit")
+                << "Transmit config missing name attribute ";
             return 1;
         }
         if (pName[0] == '\0' ||
@@ -74,14 +75,14 @@ int PktTransmitCfg::LoadFile(PktParserCfg *pParserCfg, std::string filePath)
                 XML_SUCCESS ||
             periodUS == 0 || noThreads == 0 || noThreads > 32)
         {
-            std::cerr << "Invalid transmit attributes for " << pName
-                      << std::endl;
+            LogError("transmit")
+                << "Invalid transmit attributes for " << pName;
             return 1;
         }
         else
         {
-            std::cout << "Parsing transmit config " << std::string(pName)
-                      << std::endl;
+            LogInfo("transmit")
+                << "Parsing transmit config " << std::string(pName);
         }
 
         auto pPktTxData = std::make_unique<PktTransmitData>(
@@ -94,8 +95,8 @@ int PktTransmitCfg::LoadFile(PktParserCfg *pParserCfg, std::string filePath)
 
             if (pFieldName == NULL)
             {
-                std::cerr << "Transmit config field name attribute not found"
-                          << std::endl;
+                LogError("transmit")
+                    << "Transmit config field name attribute not found";
                 return 1;
             }
 
@@ -105,12 +106,12 @@ int PktTransmitCfg::LoadFile(PktParserCfg *pParserCfg, std::string filePath)
                 pParserCfg->FindNodeByName(fieldNameStr);
             if (pNode == NULL)
             {
-                std::cerr << "Field " << fieldNameStr << " not found"
-                          << std::endl;
+                LogError("transmit")
+                    << "Field " << fieldNameStr << " not found";
                 return 1;
             }
 
-            std::cout << "Found node " << fieldNameStr << std::endl;
+            LogDebug("transmit") << "Found node " << fieldNameStr;
 
             const char *pFieldValue = pFieldNode->Attribute("value");
             if (pFieldValue == NULL)
@@ -120,8 +121,8 @@ int PktTransmitCfg::LoadFile(PktParserCfg *pParserCfg, std::string filePath)
 
             if (pFieldValue == NULL)
             {
-                std::cerr << "Transmit config field value attribute not found"
-                          << std::endl;
+                LogError("transmit")
+                    << "Transmit config field value attribute not found";
                 return 1;
             }
 
@@ -133,9 +134,9 @@ int PktTransmitCfg::LoadFile(PktParserCfg *pParserCfg, std::string filePath)
                 PktDataValue val(pFieldPtr->Schema());
                 if (0 != val.FromString(fieldValueStr))
                 {
-                    std::cerr << "ERROR: could not parse field value "
-                              << fieldValueStr << " for transmit field "
-                              << fieldNameStr << std::endl;
+                    LogError("transmit")
+                        << "ERROR: could not parse field value " << fieldValueStr
+                        << " for transmit field " << fieldNameStr;
                     return 1;
                 }
 
@@ -143,7 +144,8 @@ int PktTransmitCfg::LoadFile(PktParserCfg *pParserCfg, std::string filePath)
             }
             else
             {
-                std::cerr << "Unsupported transmit node type " << std::endl;
+                LogError("transmit")
+                    << "Unsupported transmit node type ";
                 return 1;
             }
 

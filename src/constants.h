@@ -29,6 +29,7 @@ SOFTWARE.
 
 #define STREAM_MAX_COUNT          100
 #define PKT_LIST_MAX_COUNT        100
+#define LOG_MESSAGE_MAX_COUNT     5000
 
 #define PKT_LIST_MAX_ITEMS        15
 

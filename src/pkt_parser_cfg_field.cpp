@@ -23,6 +23,7 @@
  ******************************************************************************/
 
 #include "pkt_parser_cfg_field.h"
+#include "logstore.h"
 #include "pkt_data_value.h"
 #include <string_view>
 
@@ -116,8 +117,9 @@ bool PktParserCfgField::SetDefaultValue(const std::string &defaultValueStr)
     m_defaultValue = PktDataValue(Schema());
     if (0 != m_defaultValue.FromString(defaultValueStr))
     {
-        std::cerr << "ERROR: could not parse default value " << defaultValueStr
-                  << " for field " << FullName() << std::endl;
+        LogError("parser")
+            << "ERROR: could not parse default value " << defaultValueStr
+            << " for field " << FullName();
         return false;
     }
     return true;
