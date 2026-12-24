@@ -5,13 +5,10 @@ Architecture improvements to consider
     bounded queue between capture and parsing so backpressure and packet drops
     are explicit.
 
-2. [ ] Replace raw-pointer getters with snapshots or scoped accessors so callers
-    cannot retain stream or packet-list references after their locks are released.
-
-3. [ ] Represent protocol lengths declaratively. Replace IPv4/UDP-specific length
+2. [ ] Represent protocol lengths declaratively. Replace IPv4/UDP-specific length
     special cases with schema-defined units and adjustments.
 
-4. [ ] Expand automated checks with ThreadSanitizer coverage, property-based or
+3. [ ] Expand automated checks with ThreadSanitizer coverage, property-based or
     fuzz testing for parser configurations and packet bytes, and tests for
     packet-capture truncation behavior.
 
@@ -19,7 +16,7 @@ CODE REVIEW FINDINGS (2026-12-22)
 =================================
 Items below were found during a source review and are not yet fixed.
 File:line references are to the current revision and should be rechecked
-after refactors. Existing architecture items 1-4 above are not repeated.
+after refactors. Existing architecture items 1-3 above are not repeated.
 
 BUGS / CORRECTNESS
 ------------------
@@ -165,9 +162,9 @@ STATS / PROTOCOL COVERAGE / FEATURES
     - TCP format ignores data-offset/options: payload always starts after the
       fixed 20-byte header, so TCP options are shown as payload; validate
       data-offset >= 5 and add a dynamic options field (with declarative
-      length support from architecture item 3).
+      length support from architecture item 2).
     - IPv6 next-header extension chain/traversal is not decoded (relates to
-      architecture item 3); add Hop-by-Hop/Routing/Fragment/Destination
+      architecture item 2); add Hop-by-Hop/Routing/Fragment/Destination
       Options handling and upper-layer dispatch.
     - ProcessConfig() hardcodes the parse start node to "eth.dst-mac"
       (src/pkt_parser_cfg.cpp:579-585); make the start format/field
@@ -192,8 +189,9 @@ STATS / PROTOCOL COVERAGE / FEATURES
     IPv6 round-trip/error cases, malformed view/table XML and single-field
     columns, parser type/length validation, view data-field validation, atomic
     reload/missing-appearance regressions, log-store bounds/parser-error
-    routing, PktStats data/wire bandwidth, and parser rejection cases are now
-    covered in tests/packet_tests.cpp. Still add signal handler
+    routing, PktStats data/wire bandwidth, list snapshot/scoped-accessor
+    behavior, and parser rejection cases are now covered in
+    tests/packet_tests.cpp. Still add signal handler
     restoration/reinstall
     behavior tests in tests/signal_tests.cpp, builder cycle/index-reset
     behavior tests, repeated packet generation/truncation cases, and

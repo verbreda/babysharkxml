@@ -27,9 +27,9 @@ SOFTWARE.
 
 #include "constants.h"
 #include "pkt_data.h"
-#include <list>
 #include <atomic>
 #include <mutex>
+#include <optional>
 
 struct PktEntry
 {
@@ -41,30 +41,57 @@ struct PktEntry
 class PktList
 {
     PktEntry m_list[PKT_LIST_MAX_COUNT];
-    // Pages lock the list externally and then call the accessors below.
-    mutable std::recursive_mutex m_mutex;
+    mutable std::mutex m_mutex;
     uint32_t m_nextIdx = 0;
     std::atomic<uint32_t> m_count{0};
     uint32_t m_nextPktNo = 0;
+
+    const PktEntry *entryFromHeadLocked(uint32_t idx) const;
+    const PktEntry *entryFromTailLocked(uint32_t idx) const;
 
   public:
     PktList();
     ~PktList();
 
-    void LockList() const { m_mutex.lock(); }
-    void UnlockList() const { m_mutex.unlock(); }
-
     void AddEntry(const PktData& pktData, struct timeval ts);
     void Clear();
 
-    uint32_t Count()
+    uint32_t Count() const
     {
         return m_count.load();
     }
 
-  public:
-    struct PktEntry *GetItemFromTail(uint32_t idx);
-    struct PktEntry *GetItemFromHead(uint32_t idx);
+    // Value snapshots safe to retain after the list lock is released.
+    std::optional<PktEntry> GetEntryFromHead(uint32_t idx) const;
+    std::optional<PktEntry> GetEntryFromTail(uint32_t idx) const;
+
+    // Scoped accessors keep the list lock held for the duration of the
+    // visitor and never return a pointer into list storage.
+    template<typename Visitor>
+    bool VisitEntryFromHead(uint32_t idx, Visitor&& visitor) const
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        const PktEntry *pEntry = entryFromHeadLocked(idx);
+        if (pEntry == nullptr)
+        {
+            return false;
+        }
+        visitor(*pEntry);
+        return true;
+    }
+
+    template<typename Visitor>
+    bool VisitEntryFromTail(uint32_t idx, Visitor&& visitor) const
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        const PktEntry *pEntry = entryFromTailLocked(idx);
+        if (pEntry == nullptr)
+        {
+            return false;
+        }
+        visitor(*pEntry);
+        return true;
+    }
 };
 
 #endif

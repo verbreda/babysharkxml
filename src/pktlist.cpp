@@ -27,6 +27,7 @@ SOFTWARE.
 #include "streamitem.h"
 #include <cstring>
 #include <list>
+#include <utility>
 
 PktList::PktList()
 {
@@ -40,7 +41,7 @@ PktList::~PktList()
 
 void PktList::Clear()
 {
-    std::lock_guard<std::recursive_mutex> lock(m_mutex);
+    std::lock_guard<std::mutex> lock(m_mutex);
     for (auto &entry: m_list)
     {
         entry.pkt.Clear();
@@ -52,7 +53,7 @@ void PktList::Clear()
 
 void PktList::AddEntry(const PktData & pktData, struct timeval ts)
 {
-    std::lock_guard<std::recursive_mutex> lock(m_mutex);
+    std::lock_guard<std::mutex> lock(m_mutex);
     m_list[m_nextIdx].pkt = pktData;
     m_list[m_nextIdx].pktNo = m_nextPktNo;
     m_list[m_nextIdx].ts = ts;
@@ -65,19 +66,18 @@ void PktList::AddEntry(const PktData & pktData, struct timeval ts)
     }
 }
 
-struct PktEntry *PktList::GetItemFromHead(uint32_t idx)
+const PktEntry *PktList::entryFromHeadLocked(uint32_t idx) const
 {
-    std::lock_guard<std::recursive_mutex> lock(m_mutex);
-
-    if (idx >= m_count)
+    const uint32_t count = m_count.load();
+    if (idx >= count)
     {
-        return NULL;
+        return nullptr;
     }
 
     uint32_t retIdx = 0;
 
     // If we have not yet filled our buffer and wrapped around
-    if (m_count < PKT_LIST_MAX_COUNT)
+    if (count < PKT_LIST_MAX_COUNT)
     {
         // Oldest entry must be at location zero
         retIdx = idx;
@@ -92,13 +92,12 @@ struct PktEntry *PktList::GetItemFromHead(uint32_t idx)
     return &m_list[retIdx];
 }
 
-struct PktEntry *PktList::GetItemFromTail(uint32_t idx)
+const PktEntry *PktList::entryFromTailLocked(uint32_t idx) const
 {
-    std::lock_guard<std::recursive_mutex> lock(m_mutex);
-
-    if (idx >= m_count)
+    const uint32_t count = m_count.load();
+    if (idx >= count)
     {
-        return NULL;
+        return nullptr;
     }
 
     uint32_t retIdx = (m_nextIdx == 0) ? PKT_LIST_MAX_COUNT - 1 : m_nextIdx - 1;
@@ -110,4 +109,26 @@ struct PktEntry *PktList::GetItemFromTail(uint32_t idx)
     }
 
     return &m_list[retIdx];
+}
+
+std::optional<PktEntry> PktList::GetEntryFromHead(uint32_t idx) const
+{
+    std::optional<PktEntry> result;
+    VisitEntryFromHead(idx,
+        [&result](const PktEntry &entry)
+        {
+            result.emplace(entry);
+        });
+    return result;
+}
+
+std::optional<PktEntry> PktList::GetEntryFromTail(uint32_t idx) const
+{
+    std::optional<PktEntry> result;
+    VisitEntryFromTail(idx,
+        [&result](const PktEntry &entry)
+        {
+            result.emplace(entry);
+        });
+    return result;
 }

@@ -125,121 +125,135 @@ void PageRaw::DrawData()
 
     row = DATA_ROW_START;
 
-    GetData().Streams.LockList();
+    const uint32_t selectedIdx = GetData().Streams.SelectedIdx();
 
-    uint32_t selectedIdx = GetData().Streams.SelectedIdx();
-
-    StreamItem *pItem = GetData().Streams.GetItem(selectedIdx);
-
-    SetThemeColor(THEME_COLOR_HEADER_FG, THEME_COLOR_PRIMARY_BG);
-    if ((pItem != NULL) && (pItem->IsInUse()) && (pItem->IsLocked()))
-    {
-        mvwprintw(m_pWin, row, COL_START_ID, "*%u", selectedIdx);
-    }
-    else
-    {
-        mvwprintw(m_pWin, row, COL_START_ID, " %u", selectedIdx);
-    }
-
-    if ((pItem != NULL) && (pItem->IsInUse()))
-    {
-        PktData *pPkt = pItem->LastPktData();
-
-        // If new entry, make brighter
-        if (pItem->AgeMS() <= ENTRY_EXPIRE_MS / 2)
+    const bool visited = GetData().Streams.VisitItem(selectedIdx,
+        [&](const StreamItem &item)
         {
-            SetThemeColor(THEME_COLOR_NORMAL_FG, THEME_COLOR_PRIMARY_BG);
-        }
-        else
-        {
-            SetThemeColor(THEME_COLOR_OLD_FG, THEME_COLOR_PRIMARY_BG);
-        }
+            SetThemeColor(THEME_COLOR_HEADER_FG, THEME_COLOR_PRIMARY_BG);
+            if (item.IsInUse() && item.IsLocked())
+            {
+                mvwprintw(m_pWin, row, COL_START_ID, "*%u", selectedIdx);
+            }
+            else
+            {
+                mvwprintw(m_pWin, row, COL_START_ID, " %u", selectedIdx);
+            }
 
-        mvwprintw(m_pWin,
-            row,
-            COL_START_IF,
-            "%*u",
-            COL_WIDTH_IF,
-            pPkt->SrcPort());
-        mvwprintw(m_pWin,
-            row,
-            COL_START_DST_MAC,
-            "%*s",
-            COL_WIDTH_DST_MAC,
-            pPkt->StringAt("eth.dst-mac").c_str());
-        mvwprintw(m_pWin,
-            row,
-            COL_START_SRC_MAC,
-            "%*s",
-            COL_WIDTH_SRC_MAC,
-            pPkt->StringAt("eth.src-mac").c_str());
-        mvwprintw(m_pWin,
-            row,
-            COL_START_LEN,
-            "%*u",
-            COL_WIDTH_LEN,
-            pPkt->RawPktLengthB());
+            if (!item.IsInUse())
+            {
+                mvwprintw(m_pWin, row, COL_START_DST_MAC, "(slot empty)");
+                m_pktDataRows = 0;
+                return;
+            }
 
-        row++;
+            std::shared_ptr<const PktData> pPkt = item.LastPktData();
+            if (!pPkt)
+            {
+                mvwprintw(m_pWin, row, COL_START_DST_MAC, "(slot empty)");
+                m_pktDataRows = 0;
+                return;
+            }
 
-        mvwhline(m_pWin, row, COL_START_ID, 0, m_pageCols - COL_START_ID);
+            // If new entry, make brighter
+            if (item.AgeMS() <= ENTRY_EXPIRE_MS / 2)
+            {
+                SetThemeColor(THEME_COLOR_NORMAL_FG, THEME_COLOR_PRIMARY_BG);
+            }
+            else
+            {
+                SetThemeColor(THEME_COLOR_OLD_FG, THEME_COLOR_PRIMARY_BG);
+            }
 
-        if ((GetPacketView() == PacketViewHex))
-        {
-            m_pktDataRows = HexViewRowCount(pPkt->RawPktLengthB());
-            DrawPacketHexView(*pPkt,
-                PKT_VIEW_START,
+            mvwprintw(m_pWin,
+                row,
+                COL_START_IF,
+                "%*u",
+                COL_WIDTH_IF,
+                pPkt->SrcPort());
+            mvwprintw(m_pWin,
+                row,
+                COL_START_DST_MAC,
+                "%*s",
+                COL_WIDTH_DST_MAC,
+                pPkt->StringAt("eth.dst-mac").c_str());
+            mvwprintw(m_pWin,
+                row,
+                COL_START_SRC_MAC,
+                "%*s",
+                COL_WIDTH_SRC_MAC,
+                pPkt->StringAt("eth.src-mac").c_str());
+            mvwprintw(m_pWin,
+                row,
+                COL_START_LEN,
+                "%*u",
+                COL_WIDTH_LEN,
+                pPkt->RawPktLengthB());
+
+            uint32_t contentRow = row + 1;
+            mvwhline(m_pWin,
+                contentRow,
+                COL_START_ID,
                 0,
-                PKT_VIEW_ROWS,
-                m_pageCols,
-                m_hexViewRowStartOffset,
-                true);
-        }
-        else if ((GetPacketView() == PacketViewDecode))
-        {
-            m_pktDataRows = 50; // StrNewlineCount(pPkt->ToString());
-            DrawPacketDecodeView(*pPkt,
-                PKT_VIEW_START,
-                PKT_VIEW_ROWS,
-                m_hexViewRowStartOffset);
-        }
-        else
-        {
-            Chart ch("Stream bandwidth over time",
-                "ms",
-                "Mbps",
-                PKT_VIEW_START,
-                0,
-                PKT_VIEW_ROWS,
-                m_pageCols);
+                m_pageCols - COL_START_ID);
 
-            ch.SetBgColor(GetConfig().GetThemeColor(THEME_COLOR_PRIMARY_BG));
-            ch.SetTitleColor(GetConfig().GetThemeColor(THEME_COLOR_NORMAL_FG));
-            ch.SetAxisTitleColor(
-                GetConfig().GetThemeColor(THEME_COLOR_NORMAL_FG));
-            ch.SetAxisColor(GetConfig().GetThemeColor(THEME_COLOR_HEADER_FG));
-            ch.SetDataColor(
-                GetConfig().GetThemeColor(THEME_COLOR_HIGHLIGHTED_FG));
+            if ((GetPacketView() == PacketViewHex))
+            {
+                m_pktDataRows = HexViewRowCount(pPkt->RawPktLengthB());
+                DrawPacketHexView(*pPkt,
+                    PKT_VIEW_START,
+                    0,
+                    PKT_VIEW_ROWS,
+                    m_pageCols,
+                    m_hexViewRowStartOffset,
+                    true);
+            }
+            else if ((GetPacketView() == PacketViewDecode))
+            {
+                m_pktDataRows = 50; // StrNewlineCount(pPkt->ToString());
+                DrawPacketDecodeView(*pPkt,
+                    PKT_VIEW_START,
+                    PKT_VIEW_ROWS,
+                    m_hexViewRowStartOffset);
+            }
+            else
+            {
+                Chart ch("Stream bandwidth over time",
+                    "ms",
+                    "Mbps",
+                    PKT_VIEW_START,
+                    0,
+                    PKT_VIEW_ROWS,
+                    m_pageCols);
 
-            // Draw graph
-            double wireMbps[ch.GetXIntervalCnt()];
-            pItem->GetWireMbps(wireMbps, ch.GetXIntervalCnt(), m_windowMS);
+                ch.SetBgColor(GetConfig().GetThemeColor(THEME_COLOR_PRIMARY_BG));
+                ch.SetTitleColor(
+                    GetConfig().GetThemeColor(THEME_COLOR_NORMAL_FG));
+                ch.SetAxisTitleColor(
+                    GetConfig().GetThemeColor(THEME_COLOR_NORMAL_FG));
+                ch.SetAxisColor(
+                    GetConfig().GetThemeColor(THEME_COLOR_HEADER_FG));
+                ch.SetDataColor(
+                    GetConfig().GetThemeColor(THEME_COLOR_HIGHLIGHTED_FG));
 
-            ch.SetXMaxVal(pItem->GetLastUpdateTimeMS() & 0xffff);
-            ch.SetXMinVal(ch.GetXMaxVal() - m_windowMS);
-            ch.SetXIntervalVal(m_windowMS / 10);
-            ch.Draw(m_pWin,
-                wireMbps,
-                ch.GetXIntervalCnt());
-        }
-    }
-    else
+                // Draw graph
+                double wireMbps[ch.GetXIntervalCnt()];
+                item.GetWireMbps(wireMbps, ch.GetXIntervalCnt(), m_windowMS);
+
+                ch.SetXMaxVal(item.GetLastUpdateTimeMS() & 0xffff);
+                ch.SetXMinVal(ch.GetXMaxVal() - m_windowMS);
+                ch.SetXIntervalVal(m_windowMS / 10);
+                ch.Draw(m_pWin,
+                    wireMbps,
+                    ch.GetXIntervalCnt());
+            }
+        });
+
+    if (!visited)
     {
         mvwprintw(m_pWin, row, COL_START_DST_MAC, "(slot empty)");
         m_pktDataRows = 0;
     }
-
-    GetData().Streams.UnlockList();
 
     if (GetPacketView() == PacketViewGraph)
     {
@@ -278,18 +292,10 @@ void PageRaw::ZoomOut(void)
 
 bool PageRaw::OnKeyPress(int ch)
 {
-    struct StreamItem *pItem;
-
     switch (ch)
     {
     case 'F':
-        GetData().Streams.LockList();
-        pItem = GetData().Streams.GetSelectedItem();
-        if (pItem != nullptr)
-        {
-            pItem->SetLocked(!pItem->IsLocked());
-        }
-        GetData().Streams.UnlockList();
+        GetData().Streams.ToggleSelectedLock();
         return true;
 
         break;

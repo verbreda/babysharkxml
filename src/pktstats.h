@@ -139,7 +139,7 @@ class PktStats
     }
 
     static bool IsStatsField(const std::string &name);
-    std::string GetStatsByName(const std::string &);
+    std::string GetStatsByName(const std::string &) const;
 };
 
 void Base10ToSIStr(uint64_t cnt, char *siStr, size_t size);

@@ -68,7 +68,16 @@ class ordered_hash_map : public unordered_map<Key, T, Hash, Pred, Allocator>
         return unordered_map<Key, T>::operator[](m_orderedKeys[orderedIdx]);
     }
 
-    Key key_at(size_t orderedIdx)
+    const T &operator[](size_t orderedIdx) const
+    {
+        if (orderedIdx >= m_orderedKeys.size())
+        {
+            throw std::out_of_range("Ordered index out of range");
+        }
+        return unordered_map<Key, T>::at(m_orderedKeys[orderedIdx]);
+    }
+
+    Key key_at(size_t orderedIdx) const
     {
         if (orderedIdx >= m_orderedKeys.size())
         {

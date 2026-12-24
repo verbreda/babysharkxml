@@ -7,7 +7,9 @@
 #include "pkt_parser.h"
 #include "pkt_parser_cfg.h"
 #include "pkt_parser_cfg_field.h"
+#include "pktlist.h"
 #include "pktstats.h"
+#include "streamlist.h"
 #include "interface_session.hpp"
 
 #include <chrono>
@@ -158,6 +160,84 @@ int main()
             }
             Check(dataSum > 0.0 && wireSum > dataSum,
                 "PktStats data/wire series are incorrect");
+        }
+
+        // List accessors return snapshots/scoped views rather than pointers
+        // whose lifetime ends when the list lock is released.
+        {
+            PktList list;
+            const uint8_t raw[4] = {1, 2, 3, 4};
+            PktData pkt(3, raw, sizeof(raw));
+            struct timeval ts = {123, 456};
+            list.AddEntry(pkt, ts);
+
+            auto head = list.GetEntryFromHead(0);
+            auto tail = list.GetEntryFromTail(0);
+            Check(head.has_value() && tail.has_value() &&
+                    head->pktNo == 0 && head->pkt.SrcPort() == 3 &&
+                    head->ts.tv_sec == 123 && tail->pktNo == 0,
+                "PktList snapshots returned incorrect entries");
+
+            bool visited = false;
+            Check(list.VisitEntryFromHead(0,
+                      [&](const PktEntry &entry)
+                      {
+                          visited = (entry.pkt.RawPktLengthB() == 4);
+                      }) &&
+                    visited,
+                "PktList scoped head accessor failed");
+            Check(!list.VisitEntryFromHead(1,
+                      [](const PktEntry &)
+                      {
+                      }),
+                "PktList scoped accessor accepted an out-of-range index");
+
+            list.Clear();
+            Check(list.Count() == 0 && !list.GetEntryFromHead(0).has_value(),
+                "PktList clear did not empty the list");
+            Check(head->pkt.SrcPort() == 3,
+                "PktList snapshot was invalidated by clearing the list");
+        }
+
+        {
+            StreamList streams;
+            const uint8_t raw[4] = {5, 6, 7, 8};
+            streams.AddOrUpdate(std::make_unique<PktData>(
+                7, raw, static_cast<uint32_t>(sizeof(raw))));
+
+            std::shared_ptr<const PktData> packetSnapshot;
+            bool visited = streams.VisitItem(0,
+                [&](const StreamItem &item)
+                {
+                    if (item.IsInUse())
+                    {
+                        packetSnapshot = item.LastPktData();
+                    }
+                });
+            Check(visited && packetSnapshot &&
+                    packetSnapshot->SrcPort() == 7,
+                "StreamList scoped accessor did not expose the stream packet");
+
+            streams.SetSelectedIdx(0);
+            Check(streams.ToggleSelectedLock(),
+                "StreamList could not toggle the selected stream lock");
+            bool locked = false;
+            streams.VisitItem(0,
+                [&](const StreamItem &item)
+                {
+                    locked = item.IsLocked();
+                });
+            Check(locked, "StreamList selected lock state was not updated");
+
+            streams.Clear();
+            Check(packetSnapshot && packetSnapshot->SrcPort() == 7,
+                "StreamList packet snapshot was invalidated by clear");
+            streams.VisitItem(0,
+                [&](const StreamItem &item)
+                {
+                    Check(!item.IsInUse() && !item.IsLocked(),
+                        "StreamList clear did not reset the stream item");
+                });
         }
 
         // Decode an IGMPv3 report with one source and one 32-bit word of

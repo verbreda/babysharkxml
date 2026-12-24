@@ -28,15 +28,16 @@ SOFTWARE.
 #include "common.h"
 #include "pkt_data.h"
 #include "pktstats.h"
-#include <mutex>
 #include <memory>
+#include <mutex>
+#include <string>
 
 class StreamItem : public PktStats
 {
-    std::unique_ptr<PktData> m_pLastPktData;
+    std::shared_ptr<const PktData> m_pLastPktData;
     bool m_isInUse;
     bool m_isLocked;
-    std::mutex m_mutex;
+    mutable std::mutex m_mutex;
 
   public:
     StreamItem();
@@ -47,17 +48,17 @@ class StreamItem : public PktStats
 
     void Clear();
 
-    bool IsInUse();
-    bool IsLocked();
+    bool IsInUse() const;
+    bool IsLocked() const;
     void SetInUse(bool inUse);
     void SetLocked(bool locked);
     void SetLastParsedPkt(std::unique_ptr<PktData> pPktData);
 
-    PktData *LastPktData() const;
+    // Returns a shared immutable snapshot; the packet remains valid even if
+    // the stream is updated or cleared after this call.
+    std::shared_ptr<const PktData> LastPktData() const;
 
-    int Compare(const std::string &fieldName, StreamItem &other);
-
-
+    int Compare(const std::string &fieldName, const StreamItem &other) const;
 };
 
 #endif

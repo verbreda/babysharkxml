@@ -110,7 +110,7 @@ void PageBase::SetThemeColor(ThemeColor fg, ThemeColor bg)
     }
 }
 
-void PageBase::DrawPacketHexView(PktData &pkt,
+void PageBase::DrawPacketHexView(const PktData &pkt,
     uint32_t startRow,
     uint32_t startCol,
     uint32_t rowCount,
@@ -271,7 +271,7 @@ void PageBase::DrawPacketHexView(PktData &pkt,
     }
 }
 
-void PageBase::DrawPacketDecodeView(PktData &pkt,
+void PageBase::DrawPacketDecodeView(const PktData &pkt,
     uint32_t startRow,
     uint32_t rowCount,
     uint32_t dataRowStartOffset)

@@ -171,7 +171,7 @@ bool PktStats::IsStatsField(const std::string &str)
     return false;
 }
 
-std::string PktStats::GetStatsByName(const std::string &str)
+std::string PktStats::GetStatsByName(const std::string &str) const
 {
     std::string result = "";
     char tmpStr[32];

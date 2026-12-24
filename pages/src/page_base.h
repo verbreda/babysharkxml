@@ -114,14 +114,14 @@ class PageBase
 
     void SetThemeColor(ThemeColor fg, ThemeColor bg);
 
-    void DrawPacketHexView(PktData &pkt,
+    void DrawPacketHexView(const PktData &pkt,
         uint32_t startRow,
         uint32_t startCol,
         uint32_t rowCount,
         uint32_t colCount,
         uint32_t dataRowStartOffset,
         bool ascii);
-    void DrawPacketDecodeView(PktData &pkt,
+    void DrawPacketDecodeView(const PktData &pkt,
         uint32_t startRow,
         uint32_t rowCount,
         uint32_t dataRowStartOffset);

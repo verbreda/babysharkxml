@@ -28,26 +28,21 @@ SOFTWARE.
 #include "constants.h"
 #include "pkt_parser.h"
 #include "streamitem.h"
-#include <list>
-#include <mutex>
 #include <memory>
+#include <mutex>
+#include <string>
 
 class StreamList
 {
     StreamItem *m_list[STREAM_MAX_COUNT];
-    // UI pages lock the list externally and then call accessors, so the
-    // internal locks must be recursive.
-    mutable std::recursive_mutex m_mutex;
+    mutable std::mutex m_mutex;
     uint32_t m_selectedIdx;
 
   public:
     StreamList();
     ~StreamList();
 
-    void LockList() const;
-    void UnlockList() const;
-
-    uint32_t SelectedIdx();
+    uint32_t SelectedIdx() const;
 
     void SetSelectedIdx(uint32_t selectedIdx);
 
@@ -66,16 +61,28 @@ class StreamList
     void AddOrUpdate(std::unique_ptr<PktData> pPktData);
     void RemoveOld(uint64_t ageMS);
 
+    // Scoped read access: the list lock is held for the duration of the
+    // visitor and no pointer into list storage is returned.
+    template<typename Visitor>
+    bool VisitItem(uint32_t idx, Visitor&& visitor) const
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if ((idx >= STREAM_MAX_COUNT) || (m_list[idx] == nullptr))
+        {
+            return false;
+        }
+        visitor(static_cast<const StreamItem &>(*m_list[idx]));
+        return true;
+    }
+
+    bool ToggleSelectedLock();
+
+    void Sort(const std::string &fieldName, bool desc);
+
   private:
     static void updateEntry(struct StreamItem *pItem,
         std::unique_ptr<PktData> pPktData);
     void addEntry(std::unique_ptr<PktData> pPktData);
-
-  public:
-    struct StreamItem *GetItem(uint32_t idx);
-    struct StreamItem *GetSelectedItem(void);
-
-    void Sort(const std::string &fieldName, bool desc);
 };
 
 #endif

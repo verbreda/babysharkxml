@@ -25,17 +25,19 @@ SOFTWARE.
 #include "streamitem.h"
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 
 void StreamItem::SetLastParsedPkt(std::unique_ptr<PktData> pLastPktData)
 {
+    std::shared_ptr<const PktData> snapshot = std::move(pLastPktData);
     std::lock_guard<std::mutex> lock(m_mutex);
-    m_pLastPktData = std::move(pLastPktData);
+    m_pLastPktData = std::move(snapshot);
 }
-
 
 StreamItem::StreamItem()
 {
     m_isLocked = false;
+    m_isInUse = false;
     Clear();
 }
 
@@ -53,18 +55,21 @@ void StreamItem::Clear()
     m_isLocked = false;
 }
 
-bool StreamItem::IsInUse()
+bool StreamItem::IsInUse() const
 {
+    std::lock_guard<std::mutex> lock(m_mutex);
     return m_isInUse;
 }
 
-bool StreamItem::IsLocked()
+bool StreamItem::IsLocked() const
 {
+    std::lock_guard<std::mutex> lock(m_mutex);
     return m_isLocked;
 }
 
 void StreamItem::SetInUse(bool inUse)
 {
+    std::lock_guard<std::mutex> lock(m_mutex);
     if (!m_isLocked)
     {
         m_isInUse = inUse;
@@ -73,28 +78,30 @@ void StreamItem::SetInUse(bool inUse)
 
 void StreamItem::SetLocked(bool locked)
 {
+    std::lock_guard<std::mutex> lock(m_mutex);
     if (m_isInUse)
     {
         m_isLocked = locked;
     }
 }
 
-
-PktData *StreamItem::LastPktData() const
+std::shared_ptr<const PktData> StreamItem::LastPktData() const
 {
-    return m_pLastPktData.get();
+    std::lock_guard<std::mutex> lock(m_mutex);
+    return m_pLastPktData;
 }
 
-
-int StreamItem::Compare(const std::string &fieldName, StreamItem &other)
+int StreamItem::Compare(const std::string &fieldName, const StreamItem &other) const
 {
     if (fieldName == "stats.data-bw-bps")
     {
-        if (DataBandwidth() > other.DataBandwidth())
+        const uint64_t myBw = DataBandwidth();
+        const uint64_t otherBw = other.DataBandwidth();
+        if (myBw > otherBw)
         {
             return 1;
         }
-        else if (DataBandwidth() < other.DataBandwidth())
+        else if (myBw < otherBw)
         {
             return -1;
         }
@@ -107,21 +114,15 @@ int StreamItem::Compare(const std::string &fieldName, StreamItem &other)
     PktDataValue val1;
     PktDataValue val2;
 
-    PktData *pData1 = LastPktData();
-    if (pData1 != nullptr)
+    std::shared_ptr<const PktData> pData1 = LastPktData();
+    if (pData1 && pData1->count(fieldName) > 0)
     {
-        if (pData1->count(fieldName) > 0)
-        {
-            val1 = pData1->at(fieldName);
-        }
+        val1 = pData1->at(fieldName);
     }
-    PktData *pData2 = other.LastPktData();
-    if (pData2 != nullptr)
+    std::shared_ptr<const PktData> pData2 = other.LastPktData();
+    if (pData2 && pData2->count(fieldName) > 0)
     {
-        if (pData2->count(fieldName) > 0)
-        {
-            val2 = pData2->at(fieldName);
-        }
+        val2 = pData2->at(fieldName);
     }
 
     if ((val1.IsValid()) && (!val2.IsValid()))

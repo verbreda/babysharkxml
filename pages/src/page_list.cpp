@@ -98,9 +98,7 @@ std::string PageList::GetColumnHeader1(uint32_t colIdx)
 
 void PageList::DrawHeaders()
 {
-    GetData().Lst.LockList();
     TableDef::DrawHeaders(m_pWin);
-    GetData().Lst.UnlockList();
 }
 
 uint32_t PageList::GetColumnCount(void)
@@ -120,37 +118,40 @@ std::string PageList::GetCellStringData(uint32_t entryIdx,
     std::string str = "";
     char tmpStr[32];
 
-    PktEntry *pEntry = GetData().Lst.GetItemFromHead(entryIdx);
-    if (pEntry != NULL)
-    {
-        switch (col)
+    GetData().Lst.VisitEntryFromHead(entryIdx,
+        [&](const PktEntry &entry)
         {
-        case COL_IDX_NO:
-            str = std::to_string(pEntry->pktNo);
-            break;
-        case COL_IDX_IF:
-            str = std::to_string(pEntry->pkt.SrcPort());
-            break;
-        case COL_IDX_TIME:
-            sprintf(tmpStr, "%ld.%06ld", pEntry->ts.tv_sec, pEntry->ts.tv_usec);
-            str = std::string(tmpStr);
-            break;
-        case COL_IDX_SRC:
-            str = pEntry->pkt.StringAt("eth.src-mac");
-            break;
-        case COL_IDX_DST:
-            str = pEntry->pkt.StringAt("eth.dst-mac");
-            break;
-        case COL_IDX_PROTO:
-            str = pEntry->pkt.StringAt("eth.typelen");
-            break;
-        case COL_IDX_LEN:
-            str = std::to_string(pEntry->pkt.RawPktLengthB());
-            break;
-        default:
-            break;
-        };
-    }
+            switch (col)
+            {
+            case COL_IDX_NO:
+                str = std::to_string(entry.pktNo);
+                break;
+            case COL_IDX_IF:
+                str = std::to_string(entry.pkt.SrcPort());
+                break;
+            case COL_IDX_TIME:
+                sprintf(tmpStr,
+                    "%ld.%06ld",
+                    entry.ts.tv_sec,
+                    entry.ts.tv_usec);
+                str = std::string(tmpStr);
+                break;
+            case COL_IDX_SRC:
+                str = entry.pkt.StringAt("eth.src-mac");
+                break;
+            case COL_IDX_DST:
+                str = entry.pkt.StringAt("eth.dst-mac");
+                break;
+            case COL_IDX_PROTO:
+                str = entry.pkt.StringAt("eth.typelen");
+                break;
+            case COL_IDX_LEN:
+                str = std::to_string(entry.pkt.RawPktLengthB());
+                break;
+            default:
+                break;
+            }
+        });
 
     return str;
 }
@@ -162,18 +163,14 @@ ThemeColor PageList::GetCellForeColor(uint32_t entryIdx,
     {
         return THEME_COLOR_HEADER_FG;
     }
-    else
-    {
-        PktEntry *pEntry = GetData().Lst.GetItemFromHead(entryIdx);
-        if (pEntry == NULL)
+
+    bool exists = false;
+    GetData().Lst.VisitEntryFromHead(entryIdx,
+        [&exists](const PktEntry &)
         {
-            return THEME_COLOR_HEADER_FG;
-        }
-        else
-        {
-            return THEME_COLOR_NORMAL_FG;
-        }
-    }
+            exists = true;
+        });
+    return exists ? THEME_COLOR_NORMAL_FG : THEME_COLOR_HEADER_FG;
 }
 
 int32_t PageList::GetSelectedIdx(void)
@@ -183,15 +180,15 @@ int32_t PageList::GetSelectedIdx(void)
 
 void PageList::DrawData()
 {
-    GetData().Lst.LockList();
     TableDef::DrawData(m_pWin);
 
     SetThemeColor(THEME_COLOR_HEADER_FG, THEME_COLOR_PRIMARY_BG);
     mvwhline(m_pWin, m_dividerRow, 0, 0, m_pageCols);
 
-    PktEntry *pEntry = GetData().Lst.GetItemFromHead(m_selectedIdx);
+    std::optional<PktEntry> pEntry =
+        GetData().Lst.GetEntryFromHead(m_selectedIdx);
 
-    if (pEntry != NULL)
+    if (pEntry.has_value())
     {
         if (GetPacketView() == PacketViewHex)
         {
@@ -229,8 +226,6 @@ void PageList::DrawData()
     {
         m_pktDataRows = 0;
     }
-
-    GetData().Lst.UnlockList();
 
     SetThemeColor(THEME_COLOR_HEADER_FG, THEME_COLOR_PRIMARY_BG);
     mvwprintw(m_pWin,

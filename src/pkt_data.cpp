@@ -142,7 +142,7 @@ const PktDataValue &PktData::FieldAt(const std::string &key) const
     throw std::out_of_range("Field not found: " + key);
 }
 
-std::string PktData::StringAt(const std::string &key)
+std::string PktData::StringAt(const std::string &key) const
 {
     if (HasField(key))
     {
