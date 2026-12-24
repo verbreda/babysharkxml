@@ -1,116 +1,30 @@
 Architecture improvements to consider
 ======================================
 
-1. [x] Make parser schemas immutable and move array/index state into a per-packet
-    context. This would remove the global parser mutex and allow interfaces to
-    parse concurrently.
-    FIXED: traversal indices moved into PktParseContext (per BuildPacket call),
-    PktDataValue now stores an immutable PktFieldSchema value snapshot instead
-    of a parser node pointer, parse/build/lookup APIs take const schemas, and
-    Data publishes an atomic shared_ptr<const PktParserCfg> so capture threads
-    parse concurrently with no global parser mutex. Added step cap and missing
-    compare-field handling to PktBuilder.
-
-2. [ ] Separate packet capture, parsing, flow aggregation, and UI delivery. Use a
+1. [ ] Separate packet capture, parsing, flow aggregation, and UI delivery. Use a
     bounded queue between capture and parsing so backpressure and packet drops
     are explicit.
 
-3. [ ] Replace raw-pointer getters with snapshots or scoped accessors so callers
+2. [ ] Replace raw-pointer getters with snapshots or scoped accessors so callers
     cannot retain stream or packet-list references after their locks are released.
 
-4. [ ] Represent protocol lengths declaratively. Replace IPv4/UDP-specific length
+3. [ ] Represent protocol lengths declaratively. Replace IPv4/UDP-specific length
     special cases with schema-defined units and adjustments.
 
-5. [x] Make the entire configuration reload atomic, including table layouts and UI
-    pages. Parser configurations are staged now, but active table pages are not
-    rebuilt on reload.
-    FIXED: Data::LoadConfig() stages parser, table, and theme/appearance config
-    candidates, validates view data fields, then swaps parser and ConfigData
-    together; Pages::BuildPages() rebuilds all UI pages from the new tables on
-    reload while preserving the current page by title. Transmit configuration
-    support was later removed entirely.
-
-6. [ ] Expand automated checks with ThreadSanitizer coverage, property-based or
+4. [ ] Expand automated checks with ThreadSanitizer coverage, property-based or
     fuzz testing for parser configurations and packet bytes, and tests for
     packet-capture truncation behavior.
-
-COMPLETED / CONSISTENCY WITH BABYSHARK
---------------------------------------
-
-- [x] .github/workflows/ci.yml supports manual runs via workflow_dispatch;
-      babyshark's ci.yml now matches.
-
-- [x] pages/src/pages.cpp ShutdownTerminationSignalHandlers() restores the
-      saved SIGTERM/SIGHUP/SIGINT dispositions after guiThread.join() in
-      src/main.cpp; the same change was ported to babyshark.
 
 CODE REVIEW FINDINGS (2026-12-22)
 =================================
 Items below were found during a source review and are not yet fixed.
 File:line references are to the current revision and should be rechecked
-after refactors. Existing architecture items 1-6 above are not repeated.
+after refactors. Existing architecture items 1-4 above are not repeated.
 
 BUGS / CORRECTNESS
 ------------------
 
-1. [x] IPv6 parsing and formatting are broken. (HIGH)
-   FIXED: use inet_pton()/inet_ntop(), updated IPV6_MAX_STR_LEN, and added
-   round-trip/error tests in tests/packet_tests.cpp.
-   src/ipv6_address.h:29-34, src/ipv6_address.cpp:35-139.
-   - ToString() compresses leading/trailing/all-zero runs incorrectly:
-     verified output is ":1" for ::1 and ":" for ::, and it also compresses
-     single zero groups contrary to RFC 5952. It should emit "::" for a
-     compressed run and only compress runs of two or more groups.
-   - FromString() uses IPV6_FORMAT, which only matches 8 bytes in four
-     4-hex-digit groups (e.g. "20010db8:00000000:00000000:00000001"). It
-     rejects normal forms such as "2001:db8::1" and silently ignores the
-     remaining groups of a full 128-bit address, leaving half the address
-     as zero. Also IPV6_MAX_STR_LEN is only 20, too small for a full IPv6
-     literal. Use inet_pton()/inet_ntop() or a complete parser/formatter and
-     add round-trip tests for ::, ::1, full, compressed, and IPv4-mapped
-     addresses.
-
-2. [x] Table XML loading crashes on missing attributes or single-field
-       columns and leaves colors uninitialized. (HIGH)
-   FIXED: table loading now validates names/widths/fields, tolerates optional
-   alignment attributes, checks pField2 before color reads, cleans up partial
-   loads, and the 5-argument AddField initializes all colors to ColorDefault;
-   added single-field and malformed-table tests.
-   src/config.cpp:50,59-77,99-116,241,257; src/table_cfg.cpp:48-69.
-   - pTable->Attribute("name"), pTheme->Attribute("name"),
-     pAppearance->Attribute("selectedTheme"), pField1->Attribute(...), and
-     pField1/pField2 label-align attributes are passed to std::string()
-     without null checks. A missing attribute causes undefined behavior or a
-     std::logic_error instead of a config error.
-   - pField1 is dereferenced without checking that the column has a
-     <field>. pField2 is dereferenced unconditionally at config.cpp:109-116,
-     but pField2 is NULL for a valid single-field column (the 5-argument
-     AddField path). Any custom view XML with a one-field column crashes.
-   - TableConfig::AddField() (5-argument overload) never initializes
-     header1/header2/recordRow1/recordRow2 fg/bg colors, unlike the
-     9-argument overload; rowsPerRecord==1 columns get indeterminate color
-     values.
-   Validate all attributes at load time, initialize every TableFieldDef
-   member to ColorDefault, and add malformed/single-field XML tests.
-
-3. [x] view_l2.xml references a non-existent PCP field. (MEDIUM)
-   FIXED: changed data="eth.ctag.pcp" to data="eth.ctag-pcp" in
-   configs/view_l2.xml; added ConfigData::ValidateViewFields() called by
-   Data::LoadConfig() to verify every view data field/regex matches a loaded
-   parser, stats, or built-in field, and narrowed regex detection so dotted
-   field typos are not treated as patterns. Added validation tests.
-   configs/view_l2.xml:31; src/config.cpp; src/data.cpp; src/pkt_data.cpp.
-
-4. [x] PageList hex-view row count truncates partial rows. (MEDIUM)
-   FIXED: added shared HexViewRowCount() in pages/src/draw_common.h and used
-   it in both PageList and PageRaw so partial final rows are included in scroll
-   bounds. pages/src/page_list.cpp:198, pages/src/page_raw.cpp:188.
-
-5. [x] PageRaw's IF column is always empty. (MEDIUM)
-   FIXED: PageRaw now prints pPkt->SrcPort() in the IF column, matching
-   PageView's src-port-idx special case. pages/src/page_raw.cpp:162.
-
-6. [ ] Malformed regex in view config can terminate the UI; regexes are
+1. [ ] Malformed regex in view config can terminate the UI; regexes are
        recompiled for every cell/frame. (MEDIUM)
    PARTIAL: ConfigData::ValidateViewFields() now rejects invalid regex syntax
    while loading config and narrowed dotted-field detection, but
@@ -124,60 +38,7 @@ BUGS / CORRECTNESS
    precompile patterns at config load (or support a simple wildcard syntax)
    and catch regex errors.
 
-7. [x] Parser config lacks type/length validation; fixed-size type accessors
-       can overflow stack buffers. (HIGH)
-   FIXED: ParseField() now requires explicit valid widths for non-bytearray
-   types (MAC 48, IPv4 32, IPv6 128, signed 1-32, unsigned 1-64, no
-   lengthField); ToU32/ToU64/ToByteArray check source bounds and address
-   accessors enforce exact bit counts; added rejection tests.
-   src/pkt_parser_cfg.cpp:217-268; src/pkt_data_value.cpp:415-440,720-760.
-   ParseField() checks only that lengthBits <= ETH_MAX_PKT_LEN_B*8, not that
-   mac-address is 48 bits, ipv4-address 32 bits, ipv6-address 128 bits,
-   integer <= 32 bits, or unsigned <= 64 bits. ToMacAddress/ToIPv4Address/
-   ToIPv6Address use uninitialized fixed-size stack buffers (MAC 6, IPv4 4,
-   IPv6 16 bytes) and ToByteArray() only limits against the packet limit, so
-   a mismatched lengthBytes can write past those buffers or read
-   uninitialized bytes. Oversized unsigned values also throw from ToU64()
-   during UI formatting. Reject invalid type/length combinations in
-   ParseField()/ProcessConfig() and fail the load cleanly.
-
-8. [x] Transmit reload hardcodes tx_mpls and inserts a null map entry. (HIGH)
-   FIXED by removing transmit configuration loading/validation and the
-   Data::TransmitCfg member from runtime; tx_mpls.xml/tx_udp.xml were deleted
-   because this application does not transmit packets by design. The remaining
-   src/pkt_transmit_cfg.{h,cpp} and src/pkt_transmit_data.{h,cpp} files were
-   also deleted.
-   src/data.cpp:553-569.
-   - `if (PktTransmitData *pPktData = transmitCandidate["tx_mpls"])` uses
-     std::map::operator[], which default-inserts a nullptr entry whenever
-     tx_mpls is absent. That null entry is then swapped into Data::TransmitCfg.
-   - Only tx_mpls is validated/built; tx_udp is loaded but never built, and
-     parserCandidate.Start() (index reset) only runs inside this if-block.
-     Any future consumer iterating TransmitCfg can dereference null.
-   Use find(), validate/build every transmit definition, and call
-   parserCandidate.Start() unconditionally after validation.
-
-9. [x] PktBuilder has unbounded traversal and does not reset node indices.
-       (MEDIUM)
-   FIXED: architecture item 1 moved traversal indices into a per-call
-   PktParseContext, added a 100000-step cycle cap to BuildPacket(), and made
-   BuildDecisionNode() report missing compare fields cleanly instead of
-   throwing.
-   src/pkt_builder.cpp:160-201,204-249,251-281.
-   - BuildPacket() has no step/cycle limit like ParsePkt()'s 100000-step cap;
-     a cyclic decision/format graph in a malformed XML config can hang
-     Data::LoadConfig() at startup.
-   - BuildPacket() resets m_pktLengthBits but not ParserCfg node indices.
-     Calling it twice on the same parser config revisits fields/decisions
-     with Index()>0, producing indexed names (field[1]) that do not match
-     the supplied PktData.
-   - BuildDecisionNode() calls pData->at(cmpName) without checking presence;
-     this throws std::out_of_range if a builder/decision compare field is
-     missing (Data::LoadConfig catches it, standalone callers may not).
-   Add a step cap, reset indices at the start of BuildPacket(), and report
-   missing fields as a clean error.
-
-10. [ ] PktData duplicate-key detection/hash handling is fragile. (MEDIUM)
+2. [ ] PktData duplicate-key detection/hash handling is fragile. (MEDIUM)
     src/pkt_data.cpp:169-214; src/pkt_data_value_hash.h:36-68;
     src/orderedhashmap.h:52-68.
     - insert() counts duplicates with pair.first.find(key)==0, a prefix match
@@ -194,17 +55,7 @@ BUGS / CORRECTNESS
     Tighten key counting, make ordered_hash_map::insert idempotent, catch the
     correct exceptions, and implement/hash bytearray bytes.
 
-11. [x] Parser/reload diagnostics write to stdout/stderr while ncurses owns the
-       terminal. (MEDIUM)
-    FIXED: added a thread-safe bounded LogStore (src/logstore.{h,cpp}) and a
-    new Log page (pages/src/page_log.{h,cpp}) with Time, Severity, Module, and
-    Message columns. Parser, builder, config, data, and main diagnostics now
-    append to the in-memory log instead of writing std::cout/std::cerr or
-    stderr directly. CLI help/version/argument messages in main are also
-    recorded in the log and still written to stdout/stderr because they occur
-    before ncurses starts.
-
-12. [ ] InputStr() leaks its ncurses window on every call. (MEDIUM)
+3. [ ] InputStr() leaks its ncurses window on every call. (MEDIUM)
     pages/src/draw_common.cpp:114-171.
     All exit paths return directly at lines 139 and 156; delwin() at line 169
     is unreachable. Escape also returns without clearing the dialog. newwin()
@@ -212,7 +63,7 @@ BUGS / CORRECTNESS
     setbackground/box/mvwprintw). Use an RAII window guard and ensure cleanup
     before every return; check for NULL and clamp the dialog geometry.
 
-13. [ ] ErrorMsg()/NoticeMsg() have unsafe buffer/window handling and block
+4. [ ] ErrorMsg()/NoticeMsg() have unsafe buffer/window handling and block
        the UI. (MEDIUM)
     pages/src/page_base.cpp:45-87.
     - Variable-length stack arrays `char buf[m_pageCols + 1]` are non-standard
@@ -225,7 +76,7 @@ BUGS / CORRECTNESS
     window creation failures, and replace blocking dialogs with a timed
     status-line notice (or keep a modal variant only where needed).
 
-14. [ ] Small terminals cause unsigned underflow and chart divide-by-zero /
+5. [ ] Small terminals cause unsigned underflow and chart divide-by-zero /
        high-rate overflow. (MEDIUM)
     pages/src/page_view.cpp:44,51; pages/src/page_ifaces.cpp:55,62;
     pages/src/page_stats.cpp:92,99; pages/src/page_list.cpp:42,59-63;
@@ -244,7 +95,7 @@ BUGS / CORRECTNESS
     Clamp page/chart geometry to minimums, guard zero divisors, and test
     LINES/COLS at 1, 4, 10, and standard 80x24 sizes.
 
-15. [ ] Mode-bar hitboxes and drawing disagree. (MEDIUM)
+6. [ ] Mode-bar hitboxes and drawing disagree. (MEDIUM)
     pages/src/pages.cpp:441-493.
     DrawModeBar() advances by 6 columns per page, but OnModeBarClicked() uses
     inclusive ranges [col, col+6], so the boundary column that belongs to the
@@ -255,14 +106,14 @@ BUGS / CORRECTNESS
     one slot-width/hitbox helper between drawing and mouse handling (as in
     babyshark's menu geometry helpers) and clamp widths.
 
-16. [ ] Decode-view scrolling uses stale/hardcoded row counts. (LOW/MEDIUM)
+7. [ ] Decode-view scrolling uses stale/hardcoded row counts. (LOW/MEDIUM)
     pages/src/page_list.cpp:196-204; pages/src/page_raw.cpp:197-200.
     m_pktDataRows is not updated for PacketViewDecode (the PageList
     assignment is commented out) and PageRaw hardcodes 50. CtrlEnd/PageDown
     therefore scroll using stale/hardcoded counts. Compute the actual number
     of decode lines (or bound scrolling by pkt.size()) per selected packet.
 
-17. [ ] Table cells/labels are not clipped and center alignment can underflow.
+8. [ ] Table cells/labels are not clipped and center alignment can underflow.
        (LOW/MEDIUM)
     pages/src/page_view.cpp:75-78,112-115,267-294;
     pages/src/table.cpp:182-208,324-388.
@@ -272,7 +123,7 @@ BUGS / CORRECTNESS
     long values (e.g. IPv6 text in a 19-column field). Clip output to the
     field width and guard subtraction.
 
-18. [ ] Non-standard variable-length arrays remain in UI code. (LOW)
+9. [ ] Non-standard variable-length arrays remain in UI code. (LOW)
     pages/src/page_base.cpp:47,69; pages/src/page_raw.cpp:224.
     `char buf[m_pageCols + 1]` and `double wireMbps[ch.GetXIntervalCnt()]`
     are GNU extensions, not standard C++, and can blow the stack if geometry
@@ -282,25 +133,7 @@ BUGS / CORRECTNESS
 CONFIG / PACKAGING / BUILD
 --------------------------
 
-19. [x] Installed binary has no XML configs to load. (HIGH)
-    FIXED: install parser/view XMLs to /usr/share/babysharkxml/configs,
-    install LICENSE/README to /usr/share/doc/babysharkxml, search only
-    existing /usr/share/babysharkxml/configs and ./configs directories
-    without creating directories, delete tx_*.xml, and add a Debian package
-    smoke test (scripts/verify_deb.sh).
-    src/data.cpp:77-94; CMakeLists.txt:93-97,100-120; README.md/INSTALL.
-    Data searches /usr/local/share/babyshark and
-    $CWD/configs, and tries to create those directories at startup.
-    The CMake install rules and Debian package install only
-    /usr/sbin/babysharkxml; configs/*.xml are never installed, and the
-    package is named babysharkxml while the search path says babyshark.
-    Running the installed .deb from another working directory finds no
-    format/table configs and cannot parse packets. Install configs
-    (and license/README if appropriate) to a proper share directory, use a
-    matching name (e.g. /usr/share/babysharkxml), avoid mkdir in CWD/root
-    paths, and add an installed-package smoke test.
-
-20. [ ] SaveConfig() only persists themes/appearance. (MEDIUM)
+10. [ ] SaveConfig() only persists themes/appearance. (MEDIUM)
     src/config.cpp:269-337; pages/src/pages.cpp:578-588.
     The S key reports "Saved config to file", but SaveToXmlFile writes only
     <themes> and <appearance>. Table layouts, selected interface, and capture
@@ -309,64 +142,10 @@ CONFIG / PACKAGING / BUILD
     Either persist the user-editable settings or make the UI/doc wording
     explicit about what S saves.
 
-21. [x] Configuration reload table handling is incomplete. (MEDIUM)
-    FIXED: removed m_loadedTableFiles; ConfigData owns its tables via
-    unique_ptr and is swapped atomically with the staged parser config after
-    all files are loaded and validated. Pages::BuildPages() rebuilds every
-    page on reload. Added reload regression test in tests/packet_tests.cpp.
-
-22. [x] CMake/package version and warning flags are inconsistent. (LOW/MEDIUM)
-    FIXED: BABYSHARK_VERSION (default 1.0, numeric with optional leading v)
-    feeds project/CPack version; release workflow strips the v from the tag
-    and passes it to both configurations; removed unconditional Release
-    -Werror from babysharkcore; CPACK_PACKAGE_DIRECTORY now puts the .deb in
-    the build directory.
-    CMakeLists.txt:2,33-36,58-60; .github/workflows/release.yml.
-    - CMake project VERSION is hardcoded to 1.0 and VERSION/CPack derive from
-      it, but the release workflow triggers on any v* tag without passing the
-      tag version; every release package/binary reports 1.0.
-    - BABYSHARK_WERROR is documented as an option (default OFF), yet
-      babysharkcore always adds -Werror in Release at CMakeLists.txt:60.
-      Make warning behavior consistent and pass the tag version to CMake.
-
-23. [x] Tooling/CI gaps. (LOW/MEDIUM)
-    FIXED: run_cppcheck.sh queries the active compiler include paths and
-    passes quoted VERSION, with style suppressions for existing advisories;
-    added a GitHub CI cppcheck job, enabled GitLab static analysis/tests,
-    added set -euo pipefail to build_all.sh, and added scripts/verify_deb.sh
-    (checks postinst, dependencies, installed configs/docs, no tx configs,
-    and --version) used by CI/release.
-    scripts/run_cppcheck.sh hardcodes -I/usr/include/c++/12 (fails on other
-    compiler versions); .gitlab-ci.yml comments out static analysis and does
-    not run tests; build_all.sh lacks `set -e` so failures can be missed.
-    Make cppcheck use the actual compiler include paths, run cppcheck in CI
-    (it is currently not a GitHub job), add a post-install smoke test for the
-    .deb, and consider making the sanitizer job blocking once clean.
-
 DOCUMENTATION / CONFIG FORMAT
 -----------------------------
 
-24. [x] README.md, INSTALL, and help.txt are stale. (MEDIUM)
-    FIXED: README/INSTALL now document BabySharkXML's actual capture-only
-    feature set (no packet transmission), prerequisites including
-    libpcap >= 1.5, CMake options, tests, CLI options, config search paths,
-    installed config/docs locations, and Debian capabilities postinst;
-    help.txt now matches the implemented pages and keystrokes, including
-    Tab/Ctrl/zoom/W/F/?, and fixes the pcap-filter URL.
-    README.md claims ARP/Bluetooth/WiFi monitoring and test packet
-    generation/transmittal, but this XML build's pages are IF, L2/L3, Raw,
-    Lst, Log, Stat, Opts, Help and there is no transmit page; it also lists
-    libpcap >= 1.0 while pcap_iface_mgr uses pcap_set_immediate_mode()
-    (libpcap >= 1.5). The test section does not describe the actual
-    packet_tests/signal_tests targets, and the XML config schema, search
-    paths, CLI options, and capabilities are undocumented.
-    help.txt lists non-existent ARP/Gen/Pkts pages and sort keys, says "P" for
-    pause while the code uses lowercase "p", omits Tab view cycling,
-    Ctrl+Up/Down scrolling, +/- zoom, ?, W, F, and has a stray quote at the
-    end of the pcap-filter URL. Update the user guide and add an XML schema
-    reference/sample.
-
-25. [ ] format_igmp.xml is not well-formed XML as a whole. (LOW)
+11. [ ] format_igmp.xml is not well-formed XML as a whole. (LOW)
     configs/format_igmp.xml:1-12 contains three top-level <format>
     elements. tinyxml2 accepts this and the parser loops siblings, but other
     XML editors/validators reject it. Split the formats into separate files
@@ -375,7 +154,7 @@ DOCUMENTATION / CONFIG FORMAT
 STATS / PROTOCOL COVERAGE / FEATURES
 ------------------------------------
 
-26. [ ] Data bandwidth is actually wire bandwidth; TX stats are never
+12. [ ] Data bandwidth is actually wire bandwidth; TX stats are never
        updated. (MEDIUM)
     src/pktstats.h:120-140; pages/src/page_stats.cpp:112-119,155-213;
     pages/src/pages.cpp:372-409; src/data.cpp:244; src/data.cpp:472-481.
@@ -387,7 +166,7 @@ STATS / PROTOCOL COVERAGE / FEATURES
     the TX status fields remain and should be cleaned up. Add data-rate
     tracking in PacketStats or clearly label/remove the Data BW distinction.
 
-27. [ ] Protocol edge cases worth tightening. (MEDIUM)
+13. [ ] Protocol edge cases worth tightening. (MEDIUM)
     - UDP parser rejects a datagram whose declared length exceeds captured
       bytes (format_udp.xml/parser length check); consider clamping/reporting
       truncation like babyshark's UDP parser so ports and partial payloads
@@ -398,22 +177,22 @@ STATS / PROTOCOL COVERAGE / FEATURES
     - TCP format ignores data-offset/options: payload always starts after the
       fixed 20-byte header, so TCP options are shown as payload; validate
       data-offset >= 5 and add a dynamic options field (with declarative
-      length support from architecture item 4).
+      length support from architecture item 3).
     - IPv6 next-header extension chain/traversal is not decoded (relates to
-      architecture item 4); add Hop-by-Hop/Routing/Fragment/Destination
+      architecture item 3); add Hop-by-Hop/Routing/Fragment/Destination
       Options handling and upper-layer dispatch.
     - ProcessConfig() hardcodes the parse start node to "eth.dst-mac"
       (src/pkt_parser_cfg.cpp:579-585); make the start format/field
       configurable so non-Ethernet configs can be tested/reused.
 
-28. [ ] Performance polish. (LOW)
+14. [ ] Performance polish. (LOW)
     - pages/src/page_view.cpp:56,192,302 copies ConfigData (including
       Themes vector/strings and Tables vector) on every header draw, frame,
       and row; page_view.cpp:302's local cfg is unused. config.h:56-59
       GetSelectedTheme() also returns Theme by value and is called repeatedly
       per cell. Use const ConfigData&/const Theme& and cache selected theme
       colors.
-    - src/pkt_data.cpp:152-163 recompiles regex per cell (see item 6).
+    - src/pkt_data.cpp:152-163 recompiles regex per cell (see item 1).
     - Data::UpdateStats() (src/data.cpp:472-481) calls
       m_ifaceManager.update_stats(3000) at 20 Hz while the manager already
       runs its own 1000 ms background stats thread; remove the duplicate
@@ -421,7 +200,7 @@ STATS / PROTOCOL COVERAGE / FEATURES
     - pages/src/page_view.cpp:199-295 recomputes SelectedIdx/locks per row;
       snapshot selection and theme colors once per DrawData().
 
-29. [ ] Test coverage suggestions. (LOW/MEDIUM)
+15. [ ] Test coverage suggestions. (LOW/MEDIUM)
     IPv6 round-trip/error cases, malformed view/table XML and single-field
     columns, parser type/length validation, view data-field validation, atomic
     reload/missing-appearance regressions, log-store bounds/parser-error
@@ -432,7 +211,7 @@ STATS / PROTOCOL COVERAGE / FEATURES
     Log-page/UI geometry tests. Consider making the existing ASan/UBSan CI
     job blocking after addressing known issues.
 
-30. [ ] Vendored pcap_iface_mgr has a shutdown/refresh use-after-free risk.
+16. [ ] Vendored pcap_iface_mgr has a shutdown/refresh use-after-free risk.
         (MEDIUM; upstream dependency)
     third_party/pcap_iface_mgr/src/interface_manager.cpp:97-153,238-247,
     288+ (stats_thread_main). update_stats() copies raw InterfaceSession*
