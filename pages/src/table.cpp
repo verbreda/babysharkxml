@@ -88,26 +88,21 @@ void TableDef::DrawHeaders(WINDOW *pWin)
 
     for (uint32_t colIdx = 0; colIdx < GetColumnCount(); colIdx++)
     {
-        uint32_t indent =
-            (GetColumnWidth(colIdx) - GetColumnHeader1(colIdx).length()) / 2;
-
-        mvwprintw(pWin,
+        DrawTableText(pWin,
             row,
-            GetColumnStartPos(colIdx) + indent,
-            "%s",
-            GetColumnHeader1(colIdx).c_str());
+            GetColumnStartPos(colIdx),
+            GetColumnWidth(colIdx),
+            AlignCenter,
+            GetColumnHeader1(colIdx));
 
         if (GetHeaderCount() == 2)
         {
-            indent =
-                (GetColumnWidth(colIdx) - GetColumnHeader2(colIdx).length()) /
-                2;
-
-            mvwprintw(pWin,
+            DrawTableText(pWin,
                 row + 1,
-                GetColumnStartPos(colIdx) + indent,
-                "%s",
-                GetColumnHeader2(colIdx).c_str());
+                GetColumnStartPos(colIdx),
+                GetColumnWidth(colIdx),
+                AlignCenter,
+                GetColumnHeader2(colIdx));
 
             mvwhline(pWin,
                 row + 2,
@@ -176,36 +171,13 @@ void TableDef::DrawEntry(WINDOW *pWin, uint32_t entryIdx, uint32_t row)
                         .colors[GetCellBackColor(entryIdx, line, colIdx)]);
             }
 
-            std::string str = GetCellStringData(entryIdx, line, colIdx);
-            Align align = GetColumnAlignment(colIdx);
-
-            if (align == AlignLeft)
-            {
-                mvwprintw(pWin,
-                    row,
-                    GetColumnStartPos(colIdx),
-                    "%-*s",
-                    GetColumnWidth(colIdx),
-                    str.c_str());
-            }
-            else if (align == AlignRight)
-            {
-                mvwprintw(pWin,
-                    row,
-                    GetColumnStartPos(colIdx),
-                    "%*s",
-                    GetColumnWidth(colIdx),
-                    str.c_str());
-            }
-            else
-            {
-                uint32_t leftPad = (GetColumnWidth(colIdx) - str.size()) / 2;
-                mvwprintw(pWin,
-                    row,
-                    GetColumnStartPos(colIdx) + leftPad,
-                    "%-s",
-                    str.c_str());
-            }
+            const std::string str = GetCellStringData(entryIdx, line, colIdx);
+            DrawTableText(pWin,
+                row,
+                GetColumnStartPos(colIdx),
+                GetColumnWidth(colIdx),
+                GetColumnAlignment(colIdx),
+                str);
         }
         row++;
     }
@@ -321,25 +293,21 @@ void TableRowDef::DrawHeaderRow(WINDOW *pWin, uint32_t row)
     uint32_t startColPos = 0;
     for (uint32_t colIdx = 0; colIdx < m_cols.size(); colIdx++)
     {
-        uint32_t indent =
-            (m_cols[colIdx].width - m_cols[colIdx].hdr1.length()) / 2;
-
-        mvwprintw(pWin,
+        DrawTableText(pWin,
             row,
-            startColPos + indent,
-            "%s",
-            m_cols[colIdx].hdr1.c_str());
+            startColPos,
+            m_cols[colIdx].width,
+            AlignCenter,
+            m_cols[colIdx].hdr1);
 
         if (m_hdrCnt == 2)
         {
-            indent =
-                (m_cols[colIdx].width - m_cols[colIdx].hdr2.length()) / 2;
-
-            mvwprintw(pWin,
+            DrawTableText(pWin,
                 row + 1,
-                startColPos + indent,
-                "%s",
-                m_cols[colIdx].hdr2.c_str());
+                startColPos,
+                m_cols[colIdx].width,
+                AlignCenter,
+                m_cols[colIdx].hdr2);
 
             mvwhline(pWin, row + 2, startColPos, 0, m_cols[colIdx].width);
         }
@@ -358,34 +326,12 @@ void TableRowDef::DrawDataRow(WINDOW *pWin, uint32_t row)
 
     for (uint32_t colIdx = 0; colIdx < m_cols.size(); colIdx++)
     {
-        if (m_cols[colIdx].align == AlignLeft)
-        {
-            mvwprintw(pWin,
-                row,
-                startColPos,
-                "%-*s",
-                m_cols[colIdx].width,
-                m_data[colIdx].c_str());
-        }
-        else if (m_cols[colIdx].align == AlignRight)
-        {
-            mvwprintw(pWin,
-                row,
-                startColPos,
-                "%*s",
-                m_cols[colIdx].width,
-                m_data[colIdx].c_str());
-        }
-        else
-        {
-            uint32_t leftPad =
-                (m_cols[colIdx].width - m_data[colIdx].size()) / 2;
-            mvwprintw(pWin,
-                row,
-                startColPos + leftPad,
-                "%-s",
-                m_data[colIdx].c_str());
-        }
+        DrawTableText(pWin,
+            row,
+            startColPos,
+            m_cols[colIdx].width,
+            m_cols[colIdx].align,
+            m_data[colIdx]);
 
         startColPos += (m_cols[colIdx].width + COL_GAP);
     }

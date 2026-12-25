@@ -27,10 +27,53 @@
 #include <cstring>
 #include <iomanip>
 #include <iostream>
+#include <memory>
+#include <mutex>
 #include <pkt_parser_cfg_field.h>
 #include <regex>
 #include <stdexcept>
+#include <unordered_map>
 #include <variant>
+
+namespace
+{
+// View-config regexes are compiled once and shared between draws. A null entry
+// records an invalid pattern so it is not retried (and cannot throw) later.
+std::mutex g_fieldPatternMutex;
+std::unordered_map<std::string, std::shared_ptr<const std::regex>> g_fieldPatterns;
+
+std::shared_ptr<const std::regex> LookupFieldPattern(const std::string &pattern)
+{
+    {
+        std::lock_guard<std::mutex> lock(g_fieldPatternMutex);
+        auto it = g_fieldPatterns.find(pattern);
+        if (it != g_fieldPatterns.end())
+        {
+            return it->second;
+        }
+    }
+
+    std::shared_ptr<const std::regex> compiled;
+    try
+    {
+        compiled = std::make_shared<const std::regex>(pattern,
+            std::regex::ECMAScript);
+    }
+    catch (const std::regex_error &)
+    {
+        compiled = nullptr;
+    }
+
+    std::lock_guard<std::mutex> lock(g_fieldPatternMutex);
+    const auto result = g_fieldPatterns.emplace(pattern, compiled);
+    return result.first->second;
+}
+} // namespace
+
+void PktData::PrecompileFieldPattern(const std::string &pattern)
+{
+    (void)LookupFieldPattern(pattern);
+}
 
 PktData::PktData()
 {
@@ -151,14 +194,25 @@ std::string PktData::StringAt(const std::string &key) const
 
     if (key.find_first_of("*+?^$[](){}|\\") != std::string::npos)
     {
-        // try regex
-        std::regex pattern(key, std::regex::ECMAScript);
-
-        for (const auto &pair: *this)
+        // Look the pattern up in the load-time cache instead of compiling it
+        // per cell. An invalid pattern is a non-match rather than a crash.
+        const std::shared_ptr<const std::regex> pattern =
+            LookupFieldPattern(key);
+        if (pattern)
         {
-            if (std::regex_match(pair.first, pattern))
+            // Iterate fields in insertion order so competing patterns resolve
+            // deterministically instead of depending on unordered_map order.
+            for (size_t i = 0; i < size(); i++)
             {
-                return pair.second.ToString();
+                const std::string fieldKey = key_at(i);
+                if (std::regex_match(fieldKey, *pattern))
+                {
+                    const auto found = find(fieldKey);
+                    if (found != end())
+                    {
+                        return found->second.ToString();
+                    }
+                }
             }
         }
     }
@@ -168,22 +222,20 @@ std::string PktData::StringAt(const std::string &key) const
 
 void PktData::insert(PktDataValue pktDataVal)
 {
-    uint32_t keyMatchCount = 0;
+    const std::string baseKey = pktDataVal.Schema().fullName;
+    std::string key = baseKey;
 
-    std::string key = pktDataVal.Schema().fullName;
-
-    for (auto &pair: *this)
+    if (count(key) > 0)
     {
-        if (pair.first.find(key) == 0)
+        // Duplicate field: find the next free "name[n]" suffix. Only exact
+        // matches (name or name[<n>]) count, so a field whose name is a prefix
+        // of another is never renamed by mistake.
+        uint32_t idx = 1;
+        do
         {
-            keyMatchCount++;
-        }
-    }
-
-    if (keyMatchCount > 0)
-    {
-        // Found duplicate key, modify key to make unique by appending .<n>
-        key += '[' + std::to_string(keyMatchCount) + ']';
+            key = baseKey + '[' + std::to_string(idx) + ']';
+            idx++;
+        } while (count(key) > 0);
     }
 
     PktDataMap::insert(std::pair<std::string, PktDataValue>(key, pktDataVal));
@@ -193,20 +245,24 @@ void PktData::insert(PktDataValue pktDataVal)
         return;
     }
 
-    if (key == "udp.src-port" || key == "udp.dst-port" ||
-        key == "tcp.src-port" || key == "tcp.dst-port")
+    if (baseKey == "udp.src-port" || baseKey == "udp.dst-port" ||
+        baseKey == "tcp.src-port" || baseKey == "tcp.dst-port")
     {
         try
         {
-            uint32_t port = pktDataVal.ToU32();
-            if (port >= 49152)
+            if (pktDataVal.Schema().bitCount <= 32)
             {
-                // ephemeral port, do not include in hash
-                return;
+                const uint32_t port = pktDataVal.ToU32();
+                if (port >= 49152)
+                {
+                    // ephemeral port, do not include in hash
+                    return;
+                }
             }
         }
-        catch (const std::bad_variant_access &ex)
+        catch (const std::exception &)
         {
+            // Non-numeric or malformed port field: hash it normally.
         }
     }
 

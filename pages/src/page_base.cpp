@@ -24,10 +24,12 @@ SOFTWARE.
 
 #include "page_base.h"
 #include "data.h"
-#include <stdarg.h>
-#include <stdio.h>
+#include <algorithm>
+#include <cstdarg>
+#include <cstdio>
 #include <string>
 #include <unistd.h>
+#include <vector>
 
 PageBase::PageBase(WINDOW *pWin,
     uint32_t rows,
@@ -42,48 +44,93 @@ PageBase::PageBase(WINDOW *pWin,
 {
 }
 
+static std::string FormatMessage(const char *fmt, va_list args)
+{
+    if (fmt == nullptr)
+    {
+        return std::string();
+    }
+
+    va_list copy;
+    va_copy(copy, args);
+    const int needed = vsnprintf(nullptr, 0, fmt, copy);
+    va_end(copy);
+    if (needed < 0)
+    {
+        return std::string();
+    }
+
+    std::vector<char> buffer(static_cast<size_t>(needed) + 1, '\0');
+    vsnprintf(buffer.data(), buffer.size(), fmt, args);
+    return std::string(buffer.data(), static_cast<size_t>(needed));
+}
+
+void PageBase::ShowNotice(const std::string &text, bool isError)
+{
+    m_noticeText = text;
+    m_noticeIsError = isError;
+    m_noticeUntil = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    DrawNotice();
+    wrefresh(m_pWin);
+}
+
+void PageBase::DrawNotice()
+{
+    if (m_noticeText.empty() ||
+        (std::chrono::steady_clock::now() >= m_noticeUntil))
+    {
+        m_noticeText.clear();
+        return;
+    }
+
+    const uint32_t row = GetInputRow();
+    const uint32_t cols = m_pageCols;
+
+    if (has_colors())
+    {
+        setcolor(m_pWin,
+            m_noticeIsError ? COLOR_WHITE : COLOR_BLACK,
+            m_noticeIsError ? COLOR_RED : COLOR_WHITE);
+    }
+    else
+    {
+        wattron(m_pWin, A_REVERSE);
+    }
+
+    // Clear the row first so a shorter notice cannot leave stale text behind.
+    if (cols > 0)
+    {
+        mvwprintw(m_pWin, row, 0, "%-*s", static_cast<int>(cols), " ");
+    }
+    mvwaddnstr(m_pWin,
+        row,
+        0,
+        m_noticeText.c_str(),
+        static_cast<int>(std::min<uint32_t>(cols,
+            static_cast<uint32_t>(m_noticeText.size()))));
+
+    if (!has_colors())
+    {
+        wattroff(m_pWin, A_REVERSE);
+    }
+}
+
 void PageBase::ErrorMsg(const char *fmt, ...)
 {
-    char buf[m_pageCols + 1];
     va_list args;
     va_start(args, fmt);
-    vsnprintf(buf, m_pageCols, fmt, args);
+    const std::string text = FormatMessage(fmt, args);
     va_end(args);
-
-    int height = 5;
-    int width = strlen(buf) + 4;
-
-    WINDOW *pTmpWin =
-        newwin(height, width, LINES / 2 - height / 2, COLS / 2 - width / 2);
-    setbackground(pTmpWin, COLOR_WHITE, COLOR_RED);
-    box(pTmpWin, 0, 0);
-    mvwprintw(pTmpWin, 2, 2, "%s", buf);
-
-    wrefresh(pTmpWin);
-    sleep(2);
-    delwin(pTmpWin);
+    ShowNotice(text, true);
 }
 
 void PageBase::NoticeMsg(const char *fmt, ...)
 {
-    char buf[m_pageCols + 1];
     va_list args;
     va_start(args, fmt);
-    vsnprintf(buf, m_pageCols, fmt, args);
+    const std::string text = FormatMessage(fmt, args);
     va_end(args);
-
-    int height = 5;
-    int width = strlen(buf) + 4;
-
-    WINDOW *pTmpWin =
-        newwin(height, width, LINES / 2 - height / 2, COLS / 2 - width / 2);
-    setbackground(pTmpWin, COLOR_BLACK, COLOR_WHITE);
-    box(pTmpWin, 0, 0);
-    mvwprintw(pTmpWin, 2, 2, "%s", buf);
-
-    wrefresh(pTmpWin);
-    sleep(2);
-    delwin(pTmpWin);
+    ShowNotice(text, false);
 }
 
 void PageBase::SetThemeColor(ThemeColor fg, ThemeColor bg)

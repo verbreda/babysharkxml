@@ -25,6 +25,7 @@ SOFTWARE.
 #include "draw_common.h"
 #include "data.h"
 #include <ctype.h>
+#include <cstring>
 #include <limits.h>
 #include <ncurses.h>
 #include <stdlib.h>
@@ -113,30 +114,86 @@ static bool IsValidChar(int ch)
 
 Status_t InputStr(const char *promptStr, char *str, uint32_t maxLen)
 {
-    int n = 0;
+    if ((str == nullptr) || (maxLen == 0))
+    {
+        return STATUS_ERROR;
+    }
+    str[0] = '\0';
 
-    uint32_t height = 5;
-    uint32_t width = MAX(maxLen, strlen(promptStr)) + 4;
+    const char *prompt = (promptStr != nullptr) ? promptStr : "";
+    const uint32_t promptLen = static_cast<uint32_t>(std::strlen(prompt));
+    const uint32_t desiredWidth = MAX(maxLen, promptLen) + 4;
 
-    WINDOW *pTmpWin =
-        newwin(height, width, LINES / 2 - height / 2, COLS / 2 - width / 2);
+    // Clamp the dialog to the terminal so newwin() cannot fail on a small or
+    // narrow screen and no negative origin is passed.
+    const uint32_t terminalRows =
+        (LINES > 0) ? static_cast<uint32_t>(LINES) : 0;
+    const uint32_t terminalCols =
+        (COLS > 0) ? static_cast<uint32_t>(COLS) : 0;
+    if ((terminalRows < 4) || (terminalCols < 8))
+    {
+        return STATUS_ERROR;
+    }
+
+    uint32_t height = MIN(5u, terminalRows);
+    uint32_t width = MIN(desiredWidth, terminalCols);
+    if (width < 4)
+    {
+        width = terminalCols;
+    }
+
+    WINDOW *pTmpWin = newwin(static_cast<int>(height),
+        static_cast<int>(width),
+        static_cast<int>((terminalRows - height) / 2),
+        static_cast<int>((terminalCols - width) / 2));
+    if (pTmpWin == nullptr)
+    {
+        return STATUS_ERROR;
+    }
+
+    // RAII guard so every exit path (including ESC and Enter) frees the window.
+    struct WindowGuard
+    {
+        WINDOW *pWin;
+        ~WindowGuard()
+        {
+            if (pWin != nullptr)
+            {
+                delwin(pWin);
+            }
+        }
+    } guard {pTmpWin};
+
+    const int inputRow = static_cast<int>(height) - 2;
+    const int inputCol = 2;
+    const uint32_t inputWidth = (width > 4) ? (width - 4) : 0;
+
     setbackground(pTmpWin, COLOR_BLACK, COLOR_WHITE);
     box(pTmpWin, 0, 0);
-    mvwprintw(pTmpWin, 1, 2, "%s", promptStr);
+    if (height >= 3)
+    {
+        mvwprintw(pTmpWin, 1, inputCol, "%s", prompt);
+    }
     setcolor(pTmpWin, COLOR_BRIGHT_WHITE, COLOR_BLACK);
-    mvwprintw(pTmpWin, 3, 2, "%-*s", width - 4, " ");
-
-    wmove(pTmpWin, 3, 2);
-
+    mvwprintw(pTmpWin,
+        inputRow,
+        inputCol,
+        "%-*s",
+        static_cast<int>(inputWidth),
+        " ");
+    wmove(pTmpWin, inputRow, inputCol);
     wrefresh(pTmpWin);
 
+    int n = 0;
+    Status_t status = STATUS_ERROR;
     for (;;)
     {
-        int ch = wgetch(pTmpWin);
+        const int ch = wgetch(pTmpWin);
 
         if ((ch == '\n') || (ch == KEY_ENTER))
         {
-            return STATUS_OK;
+            status = STATUS_OK;
+            break;
         }
         else if ((ch == 0x8) || (ch == KEY_BACKSPACE) || (ch == 0x7f))
         {
@@ -145,30 +202,37 @@ Status_t InputStr(const char *promptStr, char *str, uint32_t maxLen)
                 n--;
                 str[n] = 0;
 
-                int x, y;
+                int x = 0;
+                int y = 0;
                 getyx(pTmpWin, y, x);
-                mvwaddch(pTmpWin, y, x - 1, ' ');
-                wmove(pTmpWin, y, x - 1);
+                if (x > inputCol)
+                {
+                    mvwaddch(pTmpWin, y, x - 1, ' ');
+                    wmove(pTmpWin, y, x - 1);
+                }
             }
         }
         else if (ch == 0x1b) // escape
         {
-            return STATUS_ERROR;
+            status = STATUS_ERROR;
+            break;
         }
         else if (IsValidChar(ch))
         {
-            if (n < (int)maxLen - 1)
+            if (n < static_cast<int>(maxLen) - 1)
             {
                 waddch(pTmpWin, ch);
-                str[n++] = (char)ch;
+                str[n++] = static_cast<char>(ch);
                 str[n] = 0;
             }
         }
     }
 
-    delwin(pTmpWin);
-
-    return STATUS_ERROR;
+    // Clear the dialog area before destroying the window so the page beneath is
+    // repainted instead of leaving stale box characters behind.
+    werase(pTmpWin);
+    wrefresh(pTmpWin);
+    return status;
 }
 
 Status_t InputIPv4Address(const char *promptStr, IPv4Address &ip)

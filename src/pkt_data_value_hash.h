@@ -31,6 +31,9 @@
 #include "pkt_data_value.h"
 #include "pkt_parser_cfg_field.h"
 
+#include <cstdint>
+#include <vector>
+
 namespace std
 {
 template <> struct hash<PktDataValue>
@@ -39,29 +42,55 @@ template <> struct hash<PktDataValue>
     {
         size_t h = std::hash<uint32_t>{}(v.Schema().bitCount);
 
-        switch (v.Schema().dataType)
+        // This specialization is noexcept, so every accessor that can throw on
+        // a malformed or oversized field must be contained here. Returning the
+        // partial hash is preferable to std::terminate on the capture thread.
+        try
         {
-        case DataTypeInteger:
-            hash_combine(h, v.ToS32());
-            break;
-        case DataTypeUnsigned:
-            hash_combine(h, v.ToU64());
-            break;
-        case DataTypeMacAddr:
-            hash_combine(h, v.ToMacAddress());
-            break;
-        case DataTypeIpv4Addr:
-            hash_combine(h, v.ToIPv4Address());
-            break;
-        case DataTypeIpv6Addr:
-            hash_combine(h, v.ToIPv6Address());
-            break;
-        case DataTypeByteArray:
-            // TODO
-            // hash_combine(h, v.ToMacAddress());
-            break;
-        default:
-            break;
+            switch (v.Schema().dataType)
+            {
+            case DataTypeInteger:
+                hash_combine(h, v.ToS32());
+                break;
+            case DataTypeUnsigned:
+                if (v.BitCount() <= 64)
+                {
+                    hash_combine(h, v.ToU64());
+                }
+                break;
+            case DataTypeMacAddr:
+                hash_combine(h, v.ToMacAddress());
+                break;
+            case DataTypeIpv4Addr:
+                hash_combine(h, v.ToIPv4Address());
+                break;
+            case DataTypeIpv6Addr:
+                hash_combine(h, v.ToIPv6Address());
+                break;
+            case DataTypeByteArray:
+            {
+                const uint32_t byteCount = (v.BitCount() + 7) / 8;
+                if (byteCount <= ETH_MAX_PKT_LEN_B)
+                {
+                    std::vector<uint8_t> bytes(byteCount, 0);
+                    if (byteCount > 0)
+                    {
+                        v.ToByteArray(bytes.data(), 0);
+                    }
+                    for (uint8_t byte: bytes)
+                    {
+                        hash_combine(h, byte);
+                    }
+                }
+                break;
+            }
+            default:
+                break;
+            }
+        }
+        catch (...)
+        {
+            // Keep the noexcept contract: hash whatever parts succeeded.
         }
 
         return h;

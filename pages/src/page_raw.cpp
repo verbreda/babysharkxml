@@ -27,6 +27,7 @@ SOFTWARE.
 #include "data.h"
 #include "draw_common.h"
 #include <tgmath.h>
+#include <vector>
 
 #define COL_START_ID      1
 #define COL_WIDTH_ID      2
@@ -45,7 +46,7 @@ SOFTWARE.
 
 #define DATA_ROW_START    3
 #define PKT_VIEW_START    (DATA_ROW_START + 2)
-#define PKT_VIEW_ROWS     (GetInputRow() - PKT_VIEW_START - 1)
+#define PKT_VIEW_ROWS     ClampSubtract(GetInputRow(), PKT_VIEW_START + 1)
 
 PageRaw::PageRaw(WINDOW *pWin, uint32_t rows, uint32_t cols, Data &data) :
     PageBase(pWin, rows, cols, data, PAGE_NAME_RAW)
@@ -195,7 +196,7 @@ void PageRaw::DrawData()
                 contentRow,
                 COL_START_ID,
                 0,
-                m_pageCols - COL_START_ID);
+                ClampSubtract(m_pageCols, COL_START_ID));
 
             if ((GetPacketView() == PacketViewHex))
             {
@@ -210,7 +211,8 @@ void PageRaw::DrawData()
             }
             else if ((GetPacketView() == PacketViewDecode))
             {
-                m_pktDataRows = 50; // StrNewlineCount(pPkt->ToString());
+                // One decode line per parsed field.
+                m_pktDataRows = static_cast<uint32_t>(pPkt->size());
                 DrawPacketDecodeView(*pPkt,
                     PKT_VIEW_START,
                     PKT_VIEW_ROWS,
@@ -237,15 +239,16 @@ void PageRaw::DrawData()
                     GetConfig().GetThemeColor(THEME_COLOR_HIGHLIGHTED_FG));
 
                 // Draw graph
-                double wireMbps[ch.GetXIntervalCnt()];
-                item.GetWireMbps(wireMbps, ch.GetXIntervalCnt(), m_windowMS);
+                const uint32_t intervalCount = ch.GetXIntervalCnt();
+                std::vector<double> wireMbps(intervalCount, 0.0);
+                item.GetWireMbps(wireMbps.data(),
+                    intervalCount,
+                    m_windowMS);
 
                 ch.SetXMaxVal(item.GetLastUpdateTimeMS() & 0xffff);
-                ch.SetXMinVal(ch.GetXMaxVal() - m_windowMS);
+                ch.SetXMinVal(ClampSubtract(ch.GetXMaxVal(), m_windowMS));
                 ch.SetXIntervalVal(m_windowMS / 10);
-                ch.Draw(m_pWin,
-                    wireMbps,
-                    ch.GetXIntervalCnt());
+                ch.Draw(m_pWin, wireMbps.data(), intervalCount);
             }
         });
 
@@ -387,7 +390,7 @@ void PageRaw::CtrlHome()
 
 void PageRaw::CtrlEnd()
 {
-    if (m_pktDataRows >= PKT_VIEW_ROWS)
+    if ((PKT_VIEW_ROWS > 0) && (m_pktDataRows >= PKT_VIEW_ROWS))
     {
         m_hexViewRowStartOffset = m_pktDataRows - PKT_VIEW_ROWS;
     }

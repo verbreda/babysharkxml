@@ -31,7 +31,7 @@ SOFTWARE.
 #define COL_2_WIDTH    40
 
 #define DATA_ROW_START 3
-#define DATA_ROWS      (m_pageRows - DATA_ROW_START - 3 + 1)
+#define DATA_ROWS      ClampSubtract(m_pageRows, 5)
 
 extern unsigned int help_len;
 extern unsigned char help[];
@@ -90,7 +90,7 @@ void PageHelp::DrawData()
 
     SetThemeColor(THEME_COLOR_SELECTED_FG, THEME_COLOR_SELECTED_BG);
     mvwprintw(m_pWin,
-        GetStatusRow() - 1,
+        ClampSubtract(GetStatusRow(), 1),
         0,
         "Lines %u through %u of %u (Up/Dn/PgUp/PgDn/Home/End to scroll)",
         m_scrollHelpStartRow + 1,

@@ -41,14 +41,14 @@ PageView::PageView(WINDOW *pWin,
 {
     m_pTableCfg = pTableCfg;
     m_viewColCount = cols;
-    m_viewRowCount = rows - 5;
+    m_viewRowCount = ClampSubtract(rows, 5);
 }
 
 void PageView::Resize(uint32_t rows, uint32_t cols)
 {
     PageBase::Resize(rows, cols);
     m_viewColCount = cols;
-    m_viewRowCount = rows - 5;
+    m_viewRowCount = ClampSubtract(rows, 5);
 }
 
 void PageView::DrawHeaders()
@@ -72,11 +72,6 @@ void PageView::DrawHeaders()
 
     for (uint32_t colIdx = 0; colIdx < m_pTableCfg->size(); colIdx++)
     {
-        uint32_t indent =
-            (m_pTableCfg->at(colIdx).fieldWidth -
-                m_pTableCfg->at(colIdx).header1.label.length()) /
-            2;
-
         uint8_t fg = m_pTableCfg->at(colIdx).header1.fgColor;
         uint8_t bg = m_pTableCfg->at(colIdx).header1.bgColor;
         if (fg == ColorDefault)
@@ -89,11 +84,12 @@ void PageView::DrawHeaders()
         }
         setcolor(m_pWin, fg, bg);
 
-        mvwprintw(m_pWin,
+        DrawTableText(m_pWin,
             row,
-            m_pTableCfg->CalcFieldStartPos(colIdx) + indent,
-            "%s",
-            m_pTableCfg->at(colIdx).header1.label.c_str());
+            m_pTableCfg->CalcFieldStartPos(colIdx),
+            m_pTableCfg->at(colIdx).fieldWidth,
+            AlignCenter,
+            m_pTableCfg->at(colIdx).header1.label);
 
         if (m_pTableCfg->GetRowsPerRecord() == 2)
         {
@@ -109,16 +105,12 @@ void PageView::DrawHeaders()
             }
             setcolor(m_pWin, fg, bg);
 
-            indent =
-                (m_pTableCfg->at(colIdx).fieldWidth -
-                    m_pTableCfg->at(colIdx).header2.label.length()) /
-                2;
-
-            mvwprintw(m_pWin,
+            DrawTableText(m_pWin,
                 row + 1,
-                m_pTableCfg->CalcFieldStartPos(colIdx) + indent,
-                "%s",
-                m_pTableCfg->at(colIdx).header2.label.c_str());
+                m_pTableCfg->CalcFieldStartPos(colIdx),
+                m_pTableCfg->at(colIdx).fieldWidth,
+                AlignCenter,
+                m_pTableCfg->at(colIdx).header2.label);
 
             mvwhline(m_pWin,
                 row + 2,
@@ -258,34 +250,12 @@ void PageView::DrawEntry(uint32_t entryIdx, uint32_t row)
                 setcolor(m_pWin, fg, bg);
             }
 
-            if (align == AlignLeft)
-            {
-                mvwprintw(m_pWin,
-                    row,
-                    m_pTableCfg->CalcFieldStartPos(colIdx),
-                    "%-*s",
-                    m_pTableCfg->at(colIdx).fieldWidth,
-                    str.c_str());
-            }
-            else if (align == AlignRight)
-            {
-                mvwprintw(m_pWin,
-                    row,
-                    m_pTableCfg->CalcFieldStartPos(colIdx),
-                    "%*s",
-                    m_pTableCfg->at(colIdx).fieldWidth,
-                    str.c_str());
-            }
-            else
-            {
-                uint32_t leftPad =
-                    (m_pTableCfg->at(colIdx).fieldWidth - str.size()) / 2;
-                mvwprintw(m_pWin,
-                    row,
-                    m_pTableCfg->CalcFieldStartPos(colIdx) + leftPad,
-                    "%-s",
-                    str.c_str());
-            }
+            DrawTableText(m_pWin,
+                row,
+                m_pTableCfg->CalcFieldStartPos(colIdx),
+                m_pTableCfg->at(colIdx).fieldWidth,
+                align,
+                str);
         }
         row++;
     }

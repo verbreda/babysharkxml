@@ -31,6 +31,8 @@ SOFTWARE.
 #include <stddef.h>
 #include <stdexcept>
 #include <stdint.h>
+#include <string>
+#include <string_view>
 
 #define ETH_MAX_PKT_LEN_B 2000
 
@@ -80,6 +82,25 @@ typedef enum Status_e
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
+
+// Unsigned subtraction that clamps at zero. Geometry code derives row/column
+// counts by subtracting header sizes from terminal dimensions; without this a
+// small terminal wraps the result to a huge uint32_t and iterates or draws way
+// past the screen.
+inline uint32_t ClampSubtract(uint32_t value, uint32_t amount)
+{
+    return (value > amount) ? (value - amount) : 0;
+}
+
+// Return the longest prefix of text that fits in width columns.
+inline std::string ClipToWidth(const std::string &text, uint32_t width)
+{
+    if (text.size() <= width)
+    {
+        return text;
+    }
+    return text.substr(0, width);
+}
 
 uint64_t getTimeUS();
 

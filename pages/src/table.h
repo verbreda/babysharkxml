@@ -41,6 +41,54 @@ struct ColumnDef
     Align align;
 };
 
+// Draw text clipped to width columns using align. Clipping here (rather than
+// relying on the printf width, which only pads) keeps long labels and values
+// from spilling into neighbouring columns.
+inline void DrawTableText(WINDOW *pWin,
+    uint32_t row,
+    uint32_t startCol,
+    uint32_t width,
+    Align align,
+    const std::string &text)
+{
+    if (width == 0)
+    {
+        return;
+    }
+
+    const std::string clipped = ClipToWidth(text, width);
+
+    if (align == AlignLeft)
+    {
+        mvwprintw(pWin,
+            row,
+            startCol,
+            "%-*s",
+            static_cast<int>(width),
+            clipped.c_str());
+    }
+    else if (align == AlignRight)
+    {
+        mvwprintw(pWin,
+            row,
+            startCol,
+            "%*s",
+            static_cast<int>(width),
+            clipped.c_str());
+    }
+    else
+    {
+        const uint32_t pad = (width > clipped.size()) ?
+            static_cast<uint32_t>((width - clipped.size()) / 2) :
+            0;
+        mvwaddnstr(pWin,
+            row,
+            startCol + pad,
+            clipped.c_str(),
+            static_cast<int>(width - pad));
+    }
+}
+
 class TableRowDef
 {
     uint32_t m_hdrCnt;

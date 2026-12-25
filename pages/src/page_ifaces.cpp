@@ -52,14 +52,14 @@ static const Align g_colAlign[] =
 
 PageIfaces::PageIfaces(WINDOW *pWin, uint32_t rows, uint32_t cols, Data &data) :
     PageBase(pWin, rows, cols, data, PAGE_NAME_IFACES),
-    TableDef(data.Config, HEADER_ROW_START, rows - 5, cols)
+    TableDef(data.Config, HEADER_ROW_START, ClampSubtract(rows, 5), cols)
 {
 }
 
 void PageIfaces::Resize(uint32_t rows, uint32_t cols)
 {
     PageBase::Resize(rows, cols);
-    TableDef::SetSize(rows - 5, cols);
+    TableDef::SetSize(ClampSubtract(rows, 5), cols);
 }
 
 uint32_t PageIfaces::GetColumnWidth(uint32_t colIdx)

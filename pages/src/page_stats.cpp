@@ -89,14 +89,14 @@ static const Align g_colAlign[] =
 
 PageStats::PageStats(WINDOW *pWin, uint32_t rows, uint32_t cols, Data &data) :
     PageBase(pWin, rows, cols, data, PAGE_NAME_STATS),
-    TableDef(data.Config, HEADER_ROW_START, rows - 5, cols)
+    TableDef(data.Config, HEADER_ROW_START, ClampSubtract(rows, 5), cols)
 {
 }
 
 void PageStats::Resize(uint32_t rows, uint32_t cols)
 {
     PageBase::Resize(rows, cols);
-    TableDef::SetSize(rows - 5, cols);
+    TableDef::SetSize(ClampSubtract(rows, 5), cols);
 }
 
 uint32_t PageStats::GetColumnWidth(uint32_t colIdx)

@@ -34,6 +34,7 @@ SOFTWARE.
 #include "page_raw.h"
 #include "page_stats.h"
 #include "draw_common.h"
+#include <algorithm>
 #include <cerrno>
 #include <csignal>
 #include <cstring>
@@ -424,43 +425,79 @@ void Pages::DrawStatusBar()
             GetConfig().GetThemeColor(THEME_COLOR_PRIMARY_BG));
         wattron(m_pWin, A_BLINK);
         const char str[] = " Screen updates paused ";
-        mvwprintw(m_pWin,
-            GetInputRow(),
-            m_pageCols / 2 - strlen(str) / 2,
-            "%s",
-            str);
+        const uint32_t strLen = static_cast<uint32_t>(strlen(str));
+        const uint32_t startCol = (m_pageCols > strLen) ?
+            (m_pageCols - strLen) / 2 :
+            0;
+        if (m_pageCols > 0)
+        {
+            mvwaddnstr(m_pWin,
+                GetInputRow(),
+                static_cast<int>(startCol),
+                str,
+                static_cast<int>(std::min<uint32_t>(strLen, m_pageCols)));
+        }
     }
 
     SetThemeColor(THEME_COLOR_STATUS_FG, THEME_COLOR_STATUS_BG);
 }
 
+namespace
+{
+// One mode-bar slot. Drawing and hit testing share these helpers so a click on
+// a slot boundary can never select the previous or next page.
+constexpr int MODE_SLOT_WIDTH = 6;
+constexpr int MODE_BAR_START_COL = 1;
+
+int ModeSlotStart(uint32_t idx)
+{
+    return MODE_BAR_START_COL + static_cast<int>(idx) * MODE_SLOT_WIDTH;
+}
+
+std::string BuildModeSlot(const std::string &title)
+{
+    std::string slot(static_cast<size_t>(MODE_SLOT_WIDTH), ' ');
+    const std::string clipped =
+        ClipToWidth(title, static_cast<uint32_t>(MODE_SLOT_WIDTH));
+    const size_t pad =
+        (static_cast<size_t>(MODE_SLOT_WIDTH) - clipped.size()) / 2;
+    slot.replace(pad, clipped.size(), clipped);
+    return slot;
+}
+} // namespace
+
 bool Pages::OnModeBarClicked(int c)
 {
-    int col = 1;
-
     for (uint32_t idx = 0; idx < m_pages.size(); ++idx)
     {
-        if ((c >= col) && (c <= (col + 6)))
+        const int start = ModeSlotStart(idx);
+        if ((c >= start) && (c < (start + MODE_SLOT_WIDTH)))
         {
             ChangePage(idx);
             return true;
         }
-        col += 6;
     }
     return false;
 }
 
 void Pages::DrawModeBar()
 {
-    int row = MAIN_MODE_ROW;
-    int col = 0;
+    const int row = MAIN_MODE_ROW;
 
     SetThemeColor(THEME_COLOR_MENU_FG, THEME_COLOR_MENU_BG);
-    mvwprintw(m_pWin, row, col, "  %-*s", 1, " ");
-    col = 1;
+    if (m_pageCols > 0)
+    {
+        mvwprintw(m_pWin, row, 0, "%-*s", static_cast<int>(m_pageCols), " ");
+    }
 
     for (uint32_t idx = 0; idx < m_pages.size(); ++idx)
     {
+        const int start = ModeSlotStart(idx);
+        if (start >= static_cast<int>(m_pageCols))
+        {
+            break;
+        }
+
         if (m_pageIdx == idx)
         {
             SetThemeColor(THEME_COLOR_MENU_SELECTED_FG,
@@ -471,21 +508,12 @@ void Pages::DrawModeBar()
             SetThemeColor(THEME_COLOR_MENU_FG, THEME_COLOR_MENU_BG);
         }
 
-        uint32_t pad = (8 - m_pages[idx]->Title().size()) / 2;
-        mvwprintw(m_pWin,
-            row,
-            col,
-            " %*s%*s",
-            pad,
-            m_pages[idx]->Title().c_str(),
-            pad,
-            " ");
-
-        col += 6;
+        const std::string slot = BuildModeSlot(m_pages[idx]->Title());
+        const int width = std::min<int>(MODE_SLOT_WIDTH,
+            static_cast<int>(m_pageCols) - start);
+        mvwaddnstr(m_pWin, row, start, slot.c_str(), width);
     }
 
-    SetThemeColor(THEME_COLOR_MENU_FG, THEME_COLOR_MENU_BG);
-    mvwprintw(m_pWin, row, col, "  %-*s", m_pageCols - col - 2, " ");
     SetThemeColor(THEME_COLOR_NORMAL_FG, THEME_COLOR_PRIMARY_BG);
 }
 
@@ -773,6 +801,7 @@ void Pages::GuiThread(void)
 
         m_pCurrentPage->DrawData();
         DrawStatusBar();
+        m_pCurrentPage->DrawNotice();
 
         wrefresh(m_pWin);
 

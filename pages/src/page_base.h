@@ -26,8 +26,10 @@ SOFTWARE.
 #define PAGE_BASE_H
 
 #include "config.h"
+#include "common.h"
 #include "data.h"
 #include "table.h"
+#include <chrono>
 #include <ncurses.h>
 #include <string>
 
@@ -58,6 +60,14 @@ class PageBase
 
     uint32_t m_maxItems = 0;
 
+    // Timed status-line notice shown in the input row instead of a blocking
+    // modal dialog.
+    std::string m_noticeText;
+    bool m_noticeIsError = false;
+    std::chrono::steady_clock::time_point m_noticeUntil {};
+
+    void ShowNotice(const std::string &text, bool isError);
+
   public:
     PageBase(WINDOW *pWin,
         uint32_t rows,
@@ -71,12 +81,12 @@ class PageBase
 
     uint32_t GetInputRow()
     {
-        return m_pageRows - 2;
+        return ClampSubtract(m_pageRows, 2);
     }
 
     uint32_t GetStatusRow()
     {
-        return m_pageRows - 1;
+        return ClampSubtract(m_pageRows, 1);
     }
 
     virtual void Resize(uint32_t rows, uint32_t cols);
@@ -111,6 +121,10 @@ class PageBase
 
     void ErrorMsg(const char *fmt, ...);
     void NoticeMsg(const char *fmt, ...);
+
+    // Redraw the active notice (if any). The page loop calls this after
+    // DrawData()/DrawStatusBar(); it clears itself once its lifetime expires.
+    void DrawNotice();
 
     void SetThemeColor(ThemeColor fg, ThemeColor bg);
 

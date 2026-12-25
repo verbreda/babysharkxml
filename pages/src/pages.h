@@ -87,12 +87,12 @@ class Pages
     // Getters for screen dimensions
     uint32_t GetInputRow() const
     {
-        return m_pageRows - 2;
+        return ClampSubtract(m_pageRows, 2);
     }
 
     uint32_t GetStatusRow() const
     {
-        return m_pageRows - 1;
+        return ClampSubtract(m_pageRows, 1);
     }
 
     // Drawing functions

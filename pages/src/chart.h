@@ -76,12 +76,15 @@ class Chart
     int dataColor = 0;
 
     static void DrawMark(WINDOW *pWin,
-        uint32_t rprev,
-        uint32_t r,
-        uint32_t rnext,
-        uint32_t c);
+        int32_t rprev,
+        int32_t r,
+        int32_t rnext,
+        int32_t c);
 
   public:
+    // Choose a "nice" Y-axis range from the series so values above the old
+    // fixed 1000 Mbps ceiling (for example a 10G link) still fit.
+    void AutoScaleY(const double *pSeries, uint32_t seriesCnt);
     Chart(const std::string &title,
         const std::string &xTitle,
         const std::string &yTitle,
@@ -146,6 +149,11 @@ class Chart
         return yMaxVal;
     }
 
+    uint32_t GetYIntervalVal() const
+    {
+        return yIntervalVal;
+    }
+
     // Setters
     void SetBgColor(int color)
     {
@@ -203,7 +211,7 @@ class Chart
     }
 
     void Draw(WINDOW *pWin,
-        double *pSeries,
+        const double *pSeries,
         uint32_t seriesCnt);
 };
 

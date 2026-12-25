@@ -24,15 +24,57 @@ SOFTWARE.
 
 #include "chart.h"
 #include "draw_common.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <tgmath.h>
 
 #define CHART_CHARS_PER_MARK 2
+#define CHART_MIN_ROWS 6
+#define CHART_MIN_COLS 12
+#define CHART_MAX_X_INTERVALS 256
+
+namespace
+{
+uint32_t ClampChartSize(uint32_t value, uint32_t minValue)
+{
+    return (value < minValue) ? minValue : value;
+}
+
+// Convert a data value to a clamped row inside the plot area. A signed result
+// keeps values above the Y range from wrapping into a huge unsigned row and
+// triggering enormous fill loops.
+int32_t ValToChartRow(double val,
+    double yScaleRowToVal,
+    uint32_t plotBottomRow,
+    uint32_t plotTopRow)
+{
+    if (!std::isfinite(val) || (yScaleRowToVal <= 0.0))
+    {
+        return static_cast<int32_t>(plotBottomRow);
+    }
+
+    int64_t row = static_cast<int64_t>(plotBottomRow) -
+        static_cast<int64_t>(std::llround(val / yScaleRowToVal));
+
+    if (row < static_cast<int64_t>(plotTopRow))
+    {
+        row = static_cast<int64_t>(plotTopRow);
+    }
+    if (row > static_cast<int64_t>(plotBottomRow))
+    {
+        row = static_cast<int64_t>(plotBottomRow);
+    }
+
+    return static_cast<int32_t>(row);
+}
+} // namespace
 
 void Chart::DrawMark(WINDOW *pWin,
-    uint32_t rprev,
-    uint32_t r,
-    uint32_t rnext,
-    uint32_t c)
+    int32_t rprev,
+    int32_t r,
+    int32_t rnext,
+    int32_t c)
 {
     if (rprev < r)
     {
@@ -107,9 +149,9 @@ Chart::Chart(const std::string &_title,
 {
     title = _title;
     chartTopRow = _startRow;
-    chartRows = _rows;
+    chartRows = ClampChartSize(_rows, CHART_MIN_ROWS);
     chartLeftCol = _startCol;
-    chartCols = _cols;
+    chartCols = ClampChartSize(_cols, CHART_MIN_COLS);
     xTitle = _xTitle;
     yTitle = _yTitle;
 
@@ -118,8 +160,9 @@ Chart::Chart(const std::string &_title,
     yIntervalVal = 200;
     yIntervalCnt = 1 + (yMaxVal - yMinVal) / yIntervalVal;
 
-    uint32_t rem = (chartRows - 4) % yIntervalCnt;
-    chartRows -= rem;
+    const uint32_t plotRowCount = chartRows - 4;
+    const uint32_t rem = plotRowCount % yIntervalCnt;
+    chartRows = ClampChartSize(chartRows - rem, CHART_MIN_ROWS);
 
     titleRow = chartTopRow;
 
@@ -128,7 +171,7 @@ Chart::Chart(const std::string &_title,
     xAxisRow = xLabelRow - 1;
 
     plotBottomRow = xAxisRow - 1;
-    plotRows = plotBottomRow - titleRow;
+    plotRows = (plotBottomRow > titleRow) ? plotBottomRow - titleRow : 1;
 
     yTitleCol = chartLeftCol;
     yLabelCols = 6;
@@ -136,43 +179,169 @@ Chart::Chart(const std::string &_title,
     yAxisCol = yLabelLeftCol + 1 + yLabelCols;
 
     plotLeftCol = yAxisCol + 1;
-    plotCols = chartLeftCol + chartCols - 1 - plotLeftCol;
+    plotCols = (chartLeftCol + chartCols > plotLeftCol) ?
+        chartLeftCol + chartCols - 1 - plotLeftCol :
+        1;
     plotCenterCol = plotLeftCol + plotCols / 2;
     plotCenterRow = plotBottomRow - plotRows / 2;
 
-    yScaleRowToVal = (yIntervalCnt * yIntervalVal) / plotRows;
+    const double yRange =
+        static_cast<double>(yIntervalCnt) * static_cast<double>(yIntervalVal);
+    yScaleRowToVal = yRange / static_cast<double>(plotRows);
+    if (yScaleRowToVal <= 0.0)
+    {
+        yScaleRowToVal = 1.0;
+    }
 
     xIntervalCnt = plotCols / CHART_CHARS_PER_MARK;
+    if (xIntervalCnt == 0)
+    {
+        xIntervalCnt = 1;
+    }
+    if (xIntervalCnt > CHART_MAX_X_INTERVALS)
+    {
+        xIntervalCnt = CHART_MAX_X_INTERVALS;
+    }
 }
 
-void Chart::Draw(WINDOW *pWin,
-    double *pSeries,
-    uint32_t seriesCnt)
+void Chart::AutoScaleY(const double *pSeries, uint32_t seriesCnt)
 {
+    if ((pSeries == nullptr) || (seriesCnt == 0))
+    {
+        return;
+    }
+
+    double maxVal = 0.0;
+    for (uint32_t i = 0; i < seriesCnt; i++)
+    {
+        if (std::isfinite(pSeries[i]) && (pSeries[i] > maxVal))
+        {
+            maxVal = pSeries[i];
+        }
+    }
+
+    // Keep the scale bounded so the integer axis fields cannot overflow.
+    if (maxVal > 4.0e9)
+    {
+        maxVal = 4.0e9;
+    }
+
+    // A little headroom keeps the highest sample just below the top line.
+    maxVal *= 1.05;
+
+    const uint32_t targetIntervals = 5;
+    uint64_t maxRounded = static_cast<uint64_t>(std::ceil(maxVal));
+    if (maxRounded < targetIntervals)
+    {
+        maxRounded = targetIntervals;
+    }
+
+    uint64_t rawStep =
+        (maxRounded + targetIntervals - 1) / targetIntervals;
+    if (rawStep < 1)
+    {
+        rawStep = 1;
+    }
+
+    // Round the step up to the next 1, 2, 5 or 10 times a power of ten.
+    uint64_t magnitude = 1;
+    while ((magnitude <= 1000000000ull) && ((magnitude * 10) <= rawStep))
+    {
+        magnitude *= 10;
+    }
+
+    const uint64_t norm = (rawStep + magnitude - 1) / magnitude;
+    uint64_t niceNorm;
+
+    if (norm <= 1)
+    {
+        niceNorm = 1;
+    }
+    else if (norm <= 2)
+    {
+        niceNorm = 2;
+    }
+    else if (norm <= 5)
+    {
+        niceNorm = 5;
+    }
+    else
+    {
+        niceNorm = 10;
+    }
+
+    const uint64_t step = niceNorm * magnitude;
+    uint64_t intervals = (maxRounded + step - 1) / step;
+    if (intervals < 1)
+    {
+        intervals = 1;
+    }
+
+    const uint64_t maxU32 = 0xFFFFFFFFull;
+    uint64_t yMax = step * intervals;
+
+    yIntervalVal = (step > maxU32) ? static_cast<uint32_t>(maxU32) :
+        static_cast<uint32_t>(step);
+    yIntervalCnt = (intervals > maxU32) ? static_cast<uint32_t>(maxU32) :
+        static_cast<uint32_t>(intervals);
+    yMaxVal = (yMax > maxU32) ? static_cast<uint32_t>(maxU32) :
+        static_cast<uint32_t>(yMax);
+
+    yMinVal = 0;
+    yScaleRowToVal = (plotRows > 0) ?
+        static_cast<double>(yMaxVal) / static_cast<double>(plotRows) :
+        1.0;
+    if (yScaleRowToVal <= 0.0)
+    {
+        yScaleRowToVal = 1.0;
+    }
+}
+
+void Chart::Draw(WINDOW *pWin, const double *pSeries, uint32_t seriesCnt)
+{
+    AutoScaleY(pSeries, seriesCnt);
+
+    int32_t plotTopRow = static_cast<int32_t>(plotBottomRow) -
+        static_cast<int32_t>(plotRows);
+    if (plotTopRow < 0)
+    {
+        plotTopRow = 0;
+    }
 
     setcolor(pWin, titleColor, bgColor);
 
     // Draw graph title
-    mvwprintw(pWin,
-        titleRow,
-        plotCenterCol - title.size() / 2,
-        "%s",
-        title.c_str());
+    const int64_t titleCol =
+        static_cast<int64_t>(plotCenterCol) -
+        static_cast<int64_t>(title.size() / 2);
+    if (titleCol >= 0)
+    {
+        mvwprintw(pWin, titleRow, static_cast<int>(titleCol), "%s",
+            title.c_str());
+    }
 
     setcolor(pWin, axisTitleColor, bgColor);
 
     // Draw X title
-    mvwprintw(pWin,
-        xTitleRow,
-        plotCenterCol - xTitle.size() / 2,
-        "%s",
-        xTitle.c_str());
+    const int64_t xTitleCol =
+        static_cast<int64_t>(plotCenterCol) -
+        static_cast<int64_t>(xTitle.size() / 2);
+    if (xTitleCol >= 0)
+    {
+        mvwprintw(pWin, xTitleRow, static_cast<int>(xTitleCol), "%s",
+            xTitle.c_str());
+    }
 
     // Draw y title
-    uint32_t r = plotCenterRow - yTitle.size() / 2;
+    int64_t r = static_cast<int64_t>(plotCenterRow) -
+        static_cast<int64_t>(yTitle.size() / 2);
+    if (r < 0)
+    {
+        r = 0;
+    }
     for (uint32_t i = 0; i < yTitle.size(); i++)
     {
-        mvwaddch(pWin, r, yTitleCol, yTitle[i]);
+        mvwaddch(pWin, static_cast<int>(r), yTitleCol, yTitle[i]);
         r++;
     }
 
@@ -186,75 +355,110 @@ void Chart::Draw(WINDOW *pWin,
     mvwaddch(pWin, xAxisRow, yAxisCol, ACS_PLUS);
 
     // Draw y labels
-    for (uint32_t yVal = yMinVal; yVal <= yMaxVal; yVal += yIntervalVal)
+    if (yIntervalVal > 0)
     {
-        uint32_t row =
-            plotBottomRow - round((double)yVal / (double)yScaleRowToVal);
-        mvwprintw(pWin, row, yLabelLeftCol, "%*u", yLabelCols, yVal);
-        mvwaddch(pWin, row, yAxisCol, ACS_PLUS);
+        for (int64_t yVal = static_cast<int64_t>(yMinVal);
+            yVal <= static_cast<int64_t>(yMaxVal);
+            yVal += static_cast<int64_t>(yIntervalVal))
+        {
+            const int32_t row = ValToChartRow(static_cast<double>(yVal),
+                yScaleRowToVal,
+                plotBottomRow,
+                static_cast<uint32_t>(plotTopRow));
+            mvwprintw(pWin, row, yLabelLeftCol, "%*lld", yLabelCols,
+                static_cast<long long>(yVal));
+            mvwaddch(pWin, row, yAxisCol, ACS_PLUS);
+        }
     }
 
-    // Draw x labels
+    // Draw x labels, spread across the configured relative range.
+    int32_t c = static_cast<int32_t>(plotLeftCol);
 
-    uint32_t c = plotLeftCol;
-
-    uint32_t xVal = xMinVal;
+    const int64_t xSpan = (xMaxVal > xMinVal) ?
+        static_cast<int64_t>(xMaxVal - xMinVal) :
+        0;
+    const uint32_t xDiv = (xIntervalCnt > 1) ? (xIntervalCnt - 1) : 1;
 
     for (uint32_t i = 0; i < xIntervalCnt; i++)
     {
         if (i % 5 == 0)
         {
+            int64_t labelCol = static_cast<int64_t>(c) - 2;
+            const int64_t xVal = static_cast<int64_t>(xMinVal) +
+                (xSpan * static_cast<int64_t>(i)) /
+                    static_cast<int64_t>(xDiv);
+            if (labelCol < 0)
+            {
+                labelCol = 0;
+            }
             mvwaddch(pWin, xAxisRow, c, ACS_PLUS);
-            mvwprintw(pWin, xLabelRow, c - 2, "%u", xVal);
+            mvwprintw(pWin, xLabelRow, static_cast<int>(labelCol), "%lld",
+                static_cast<long long>(xVal));
         }
         c += CHART_CHARS_PER_MARK;
 
-        xVal += xIntervalVal;
+        if (c >= static_cast<int32_t>(plotLeftCol + plotCols))
+        {
+            break;
+        }
     }
 
     // Draw series data
-
     setcolor(pWin, dataColor, bgColor);
 
-    c = plotLeftCol;
+    c = static_cast<int32_t>(plotLeftCol);
 
-    for (uint32_t i = 0; i < seriesCnt; i++)
+    const uint32_t drawCnt =
+        (pSeries != nullptr) ? std::min(xIntervalCnt, seriesCnt) : 0;
+
+    for (uint32_t i = 0; i < drawCnt; i++)
     {
-        uint32_t dataRow =
-            plotBottomRow - round(pSeries[i] / (double)yScaleRowToVal);
-        int rnext = dataRow;
-        int rprev = dataRow;
+        const int32_t dataRow = ValToChartRow(pSeries[i],
+            yScaleRowToVal,
+            plotBottomRow,
+            static_cast<uint32_t>(plotTopRow));
+        int32_t rnext = dataRow;
+        int32_t rprev = dataRow;
 
-        if (i < seriesCnt - 1)
+        if (i + 1 < drawCnt)
         {
-            rnext =
-                plotBottomRow - round(pSeries[i + 1] / (double)yScaleRowToVal);
+            rnext = ValToChartRow(pSeries[i + 1],
+                yScaleRowToVal,
+                plotBottomRow,
+                static_cast<uint32_t>(plotTopRow));
         }
         if (i > 0)
         {
-            rprev =
-                plotBottomRow - round(pSeries[i - 1] / (double)yScaleRowToVal);
+            rprev = ValToChartRow(pSeries[i - 1],
+                yScaleRowToVal,
+                plotBottomRow,
+                static_cast<uint32_t>(plotTopRow));
         }
 
-        if (dataRow >= plotBottomRow - plotRows)
+        // Values outside the Y range are clamped by ValToChartRow(), so spikes
+        // are drawn at the top/bottom row instead of disappearing or wrapping.
+        if (c + CHART_CHARS_PER_MARK <=
+            static_cast<int32_t>(plotLeftCol + plotCols))
         {
             DrawMark(pWin, rprev, dataRow, rnext, c);
-        }
 
-        if (c > plotLeftCol)
-        {
-            for (uint32_t r2 = rprev + 1; (r2 < dataRow); r2++)
+            if (c > static_cast<int32_t>(plotLeftCol))
             {
-                if (r2 >= plotBottomRow - plotRows)
+                for (int32_t r2 = rprev + 1; r2 < dataRow; r2++)
                 {
-                    mvwaddch(pWin, r2, c - 1, ACS_VLINE);
+                    if ((r2 >= plotTopRow) &&
+                        (r2 <= static_cast<int32_t>(plotBottomRow)))
+                    {
+                        mvwaddch(pWin, r2, c - 1, ACS_VLINE);
+                    }
                 }
-            }
-            for (uint32_t r2 = rprev - 1; (r2 > dataRow); r2--)
-            {
-                if (r2 >= plotBottomRow - plotRows)
+                for (int32_t r2 = rprev - 1; r2 > dataRow; r2--)
                 {
-                    mvwaddch(pWin, r2, c, ACS_VLINE);
+                    if ((r2 >= plotTopRow) &&
+                        (r2 <= static_cast<int32_t>(plotBottomRow)))
+                    {
+                        mvwaddch(pWin, r2, c, ACS_VLINE);
+                    }
                 }
             }
         }

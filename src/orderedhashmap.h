@@ -25,9 +25,11 @@
 #if !defined(ORDERED_HASH_MAP)
 #define ORDERED_HASH_MAP
 
+#include <algorithm>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace std
@@ -45,8 +47,13 @@ class ordered_hash_map : public unordered_map<Key, T, Hash, Pred, Allocator>
   public:
     void insert(const pair<const Key, T> &p)
     {
-        unordered_map<Key, T>::insert(p);
-        m_orderedKeys.push_back(p.first);
+        // Only record the key when the map actually inserted a new element, so
+        // a duplicate insert cannot desynchronize m_orderedKeys from size().
+        const auto result = unordered_map<Key, T>::insert(p);
+        if (result.second)
+        {
+            m_orderedKeys.push_back(p.first);
+        }
     }
 
     typename vector<Key>::const_iterator ordered_begin() const

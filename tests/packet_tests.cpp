@@ -4,6 +4,7 @@
 #include "logstore.h"
 #include "pkt_builder.h"
 #include "pkt_data.h"
+#include "pkt_data_value_hash.h"
 #include "pkt_parser.h"
 #include "pkt_parser_cfg.h"
 #include "pkt_parser_cfg_field.h"
@@ -100,6 +101,130 @@ int main()
         }
         Check(builtinViews.ValidateViewFields(&builtinParser) == STATUS_OK,
             "checked-in view configs reference an unknown data field");
+
+        // Duplicate field names only compare exact keys (or the name[n]
+        // boundary), and ordered_hash_map stays consistent across duplicates.
+        {
+            auto makeUnsigned = [](const std::string &name, uint32_t bits,
+                                    const std::string &value, bool hashed)
+            {
+                PktFieldSchema schema;
+                schema.fullName = name;
+                schema.dataType = DataTypeUnsigned;
+                schema.dataFormat = DataFormatDec;
+                schema.bitCount = bits;
+                schema.isHashed = hashed;
+                PktDataValue dataValue(schema);
+                Check(dataValue.FromString(value) == 0,
+                    "failed to encode test field " + name);
+                return dataValue;
+            };
+
+            PktData pktData;
+            pktData.insert(makeUnsigned("a", 8, "1", false));
+            pktData.insert(makeUnsigned("a", 8, "2", false));
+            // "ab" shares a prefix with "a" but must not be treated as a
+            // duplicate of it.
+            pktData.insert(makeUnsigned("ab", 8, "3", false));
+            Check(pktData.count("a") == 1 && pktData.count("a[1]") == 1 &&
+                    pktData.count("ab") == 1 &&
+                    pktData.count("ab[1]") == 0,
+                "duplicate-key detection used a prefix match");
+            Check(pktData.size() == 3,
+                "duplicate-key insertion desynchronized the ordered map");
+
+            std::ordered_hash_map<std::string, int> ordered;
+            ordered.insert({"k", 1});
+            ordered.insert({"k", 2});
+            Check(ordered.size() == 1 && ordered.key_at(0) == "k",
+                "ordered_hash_map::insert was not idempotent");
+            bool threw = false;
+            try
+            {
+                (void)ordered[1];
+            }
+            catch (const std::out_of_range &)
+            {
+                threw = true;
+            }
+            Check(threw, "ordered_hash_map exposed a key it did not store");
+        }
+
+        // View regexes are cached, resolve in insertion order, and an invalid
+        // pattern is a non-match instead of a UI-terminating exception.
+        {
+            auto makeField = [](const std::string &name,
+                                 const std::string &value)
+            {
+                PktFieldSchema schema;
+                schema.fullName = name;
+                schema.dataType = DataTypeUnsigned;
+                schema.dataFormat = DataFormatDec;
+                schema.bitCount = 16;
+                PktDataValue dataValue(schema);
+                Check(dataValue.FromString(value) == 0,
+                    "failed to encode regex test field " + name);
+                return dataValue;
+            };
+
+            PktData pktData;
+            pktData.insert(makeField("udp.dst-port", "1235"));
+            pktData.insert(makeField("tcp.dst-port", "443"));
+            Check(pktData.StringAt(".*\\.dst-port") == "1235",
+                "regex field lookup was not deterministic");
+            Check(pktData.StringAt("[") == "",
+                "malformed regex did not degrade to a non-match");
+        }
+
+        // Byte-array fields hash their actual bytes, and a wide port field is
+        // handled without relying on std::bad_variant_access.
+        {
+            PktFieldSchema byteSchema;
+            byteSchema.fullName = "payload";
+            byteSchema.dataType = DataTypeByteArray;
+            byteSchema.dataFormat = DataFormatHex;
+            byteSchema.bitCount = 16;
+            byteSchema.isHashed = true;
+
+            PktDataValue first(byteSchema);
+            PktDataValue second(byteSchema);
+            Check(first.FromString("aaaa") == 0 &&
+                    second.FromString("bbbb") == 0,
+                "failed to encode byte-array hash test");
+
+            const std::hash<PktDataValue> hasher;
+            Check(hasher(first) != hasher(second),
+                "byte-array fields hashed to the same value");
+
+            PktData firstPacket;
+            PktData secondPacket;
+            firstPacket.insert(first);
+            secondPacket.insert(second);
+            Check(firstPacket.hash() != secondPacket.hash(),
+                "byte-array field bytes were not folded into the flow hash");
+
+            PktFieldSchema wideSchema;
+            wideSchema.fullName = "udp.dst-port";
+            wideSchema.dataType = DataTypeUnsigned;
+            wideSchema.dataFormat = DataFormatDec;
+            wideSchema.bitCount = 40;
+            wideSchema.isHashed = true;
+            PktDataValue widePort(wideSchema);
+            Check(widePort.FromString("1") == 0,
+                "failed to encode wide port field");
+            PktData widePacket;
+            bool threw = false;
+            try
+            {
+                widePacket.insert(widePort);
+            }
+            catch (...)
+            {
+                threw = true;
+            }
+            Check(!threw,
+                "wide hashed port field escaped as an exception");
+        }
 
         // The in-memory log store is bounded, preserves chronological order,
         // and records severity/module/message metadata.

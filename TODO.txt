@@ -21,12 +21,13 @@ after refactors. Existing architecture items 1-3 above are not repeated.
 BUGS / CORRECTNESS
 ------------------
 
-1. [ ] Malformed regex in view config can terminate the UI; regexes are
+1. [x] Malformed regex in view config can terminate the UI; regexes are
        recompiled for every cell/frame. (MEDIUM)
-   PARTIAL: ConfigData::ValidateViewFields() now rejects invalid regex syntax
-   while loading config and narrowed dotted-field detection, but
-   PktData::StringAt() still recompiles regexes per cell/frame without catching
-   errors, and match order still depends on unordered_map order.
+   FIXED: patterns are compiled once into a thread-safe cache at config load
+   (ConfigData::ValidateViewFields calls PktData::PrecompileFieldPattern) and
+   reused by PktData::StringAt(); invalid patterns are cached as non-matches
+   instead of throwing, and matching iterates fields in insertion order so
+   ambiguous patterns resolve deterministically.
    src/pkt_data.cpp:152-163 constructs std::regex(key) on every
    StringAt() miss and does not catch std::regex_error. view_l3.xml uses
    ".*\.dst-port" and ".*\.src-port" for every row draw (20 Hz), causing a
@@ -35,7 +36,12 @@ BUGS / CORRECTNESS
    precompile patterns at config load (or support a simple wildcard syntax)
    and catch regex errors.
 
-2. [ ] PktData duplicate-key detection/hash handling is fragile. (MEDIUM)
+2. [x] PktData duplicate-key detection/hash handling is fragile. (MEDIUM)
+    FIXED: insert() now only counts exact keys (name or name[n] boundaries),
+    ordered_hash_map::insert() only records keys it actually inserted,
+    insert() catches std::out_of_range/std::exception instead of
+    std::bad_variant_access, and std::hash<PktDataValue> guards throwing
+    accessors while hashing byte-array bytes.
     src/pkt_data.cpp:169-214; src/pkt_data_value_hash.h:36-68;
     src/orderedhashmap.h:52-68.
     - insert() counts duplicates with pair.first.find(key)==0, a prefix match
@@ -52,7 +58,10 @@ BUGS / CORRECTNESS
     Tighten key counting, make ordered_hash_map::insert idempotent, catch the
     correct exceptions, and implement/hash bytearray bytes.
 
-3. [ ] InputStr() leaks its ncurses window on every call. (MEDIUM)
+3. [x] InputStr() leaks its ncurses window on every call. (MEDIUM)
+    FIXED: the dialog window is owned by an RAII guard, geometry is clamped to
+    the terminal (and failed newwin()/tiny terminals are handled), backspace is
+    bounded, and every exit path clears the dialog before it is deleted.
     pages/src/draw_common.cpp:114-171.
     All exit paths return directly at lines 139 and 156; delwin() at line 169
     is unreachable. Escape also returns without clearing the dialog. newwin()
@@ -60,8 +69,12 @@ BUGS / CORRECTNESS
     setbackground/box/mvwprintw). Use an RAII window guard and ensure cleanup
     before every return; check for NULL and clamp the dialog geometry.
 
-4. [ ] ErrorMsg()/NoticeMsg() have unsafe buffer/window handling and block
+4. [x] ErrorMsg()/NoticeMsg() have unsafe buffer/window handling and block
        the UI. (MEDIUM)
+    FIXED: messages are formatted into std::string/std::vector with the actual
+    buffer size, and errors/notices are shown as a timed status-line notice in
+    the input row (cleared after 3 seconds) instead of a modal window with
+    sleep(2), so the UI keeps responding.
     pages/src/page_base.cpp:45-87.
     - Variable-length stack arrays `char buf[m_pageCols + 1]` are non-standard
       C++; vsnprintf is called with m_pageCols rather than sizeof(buf), so the
@@ -73,8 +86,15 @@ BUGS / CORRECTNESS
     window creation failures, and replace blocking dialogs with a timed
     status-line notice (or keep a modal variant only where needed).
 
-5. [ ] Small terminals cause unsigned underflow and chart divide-by-zero /
+5. [x] Small terminals cause unsigned underflow and chart divide-by-zero /
        high-rate overflow. (MEDIUM)
+    FIXED: page geometry uses ClampSubtract() from common.h (page_view,
+    page_ifaces, page_stats, page_list, page_help, page_raw, PageBase/Pages
+    row getters), scrolling guards zero row counts, and Chart now clamps its
+    geometry, guards zero divisors, clamps series rows with a signed helper,
+    and auto-scales the Y axis above 1000 Mbps. tests/ui_geometry_tests.cpp
+    exercises 0/1/4/10/24 rows and 0/1/10/80 columns plus >1000 Mbps and
+    non-finite series.
     pages/src/page_view.cpp:44,51; pages/src/page_ifaces.cpp:55,62;
     pages/src/page_stats.cpp:92,99; pages/src/page_list.cpp:42,59-63;
     pages/src/page_help.cpp:34,84; pages/src/page_raw.cpp:48,224;
@@ -92,7 +112,11 @@ BUGS / CORRECTNESS
     Clamp page/chart geometry to minimums, guard zero divisors, and test
     LINES/COLS at 1, 4, 10, and standard 80x24 sizes.
 
-6. [ ] Mode-bar hitboxes and drawing disagree. (MEDIUM)
+6. [x] Mode-bar hitboxes and drawing disagree. (MEDIUM)
+    FIXED: drawing and hit testing share ModeSlotStart()/MODE_SLOT_WIDTH and
+    BuildModeSlot(); slots are exactly 6 columns (half-open [start,start+6)
+    hitboxes), titles are clipped/centered, and bar widths are clamped to the
+    terminal.
     pages/src/pages.cpp:441-493.
     DrawModeBar() advances by 6 columns per page, but OnModeBarClicked() uses
     inclusive ranges [col, col+6], so the boundary column that belongs to the
@@ -103,15 +127,21 @@ BUGS / CORRECTNESS
     one slot-width/hitbox helper between drawing and mouse handling (as in
     babyshark's menu geometry helpers) and clamp widths.
 
-7. [ ] Decode-view scrolling uses stale/hardcoded row counts. (LOW/MEDIUM)
+7. [x] Decode-view scrolling uses stale/hardcoded row counts. (LOW/MEDIUM)
+    FIXED: PageList and PageRaw set m_pktDataRows to the packet's parsed field
+    count (pkt.size()) for the decode view, and CtrlEnd/CtrlPageDown handle a
+    zero-height view without scrolling past the content.
     pages/src/page_list.cpp:196-204; pages/src/page_raw.cpp:197-200.
     m_pktDataRows is not updated for PacketViewDecode (the PageList
     assignment is commented out) and PageRaw hardcodes 50. CtrlEnd/PageDown
     therefore scroll using stale/hardcoded counts. Compute the actual number
     of decode lines (or bound scrolling by pkt.size()) per selected packet.
 
-8. [ ] Table cells/labels are not clipped and center alignment can underflow.
+8. [x] Table cells/labels are not clipped and center alignment can underflow.
        (LOW/MEDIUM)
+    FIXED: DrawTableText() clips text to the column width and computes center
+    padding without unsigned underflow; page_view and TableDef headers, cells,
+    and rows all use it.
     pages/src/page_view.cpp:75-78,112-115,267-294;
     pages/src/table.cpp:182-208,324-388.
     When a label/value is longer than fieldWidth, `(width - size)/2`
@@ -120,7 +150,10 @@ BUGS / CORRECTNESS
     long values (e.g. IPv6 text in a 19-column field). Clip output to the
     field width and guard subtraction.
 
-9. [ ] Non-standard variable-length arrays remain in UI code. (LOW)
+9. [x] Non-standard variable-length arrays remain in UI code. (LOW)
+    FIXED: message buffers use std::vector/std::string and PageRaw's chart
+    series uses std::vector<double>; -Wvla is enabled for the core library,
+    pages, executable, and test targets.
     pages/src/page_base.cpp:47,69; pages/src/page_raw.cpp:224.
     `char buf[m_pageCols + 1]` and `double wireMbps[ch.GetXIntervalCnt()]`
     are GNU extensions, not standard C++, and can blow the stack if geometry

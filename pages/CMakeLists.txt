@@ -8,4 +8,4 @@ target_include_directories(pageslib PUBLIC
     ${CMAKE_SOURCE_DIR}/src
     ${CURSES_INCLUDE_DIRS})
 target_link_libraries(pageslib PUBLIC pcap_iface_mgr)
-target_compile_options(pageslib PRIVATE -Wall -Wextra)
+target_compile_options(pageslib PRIVATE -Wall -Wextra -Wvla)

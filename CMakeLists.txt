@@ -64,14 +64,14 @@ add_subdirectory(pages)
 add_library(babysharkcore STATIC ${CORE_SOURCES})
 target_include_directories(babysharkcore
     PUBLIC src pages/src ${PCAP_INCLUDE_DIR} ${CURSES_INCLUDE_DIRS})
-target_compile_options(babysharkcore PRIVATE -Wall -Wextra)
+target_compile_options(babysharkcore PRIVATE -Wall -Wextra -Wvla)
 target_link_libraries(babysharkcore
     PUBLIC pcap_iface_mgr ${PCAP_LIBRARY} ${CURSES_LIBRARIES} Threads::Threads)
 
 # Build main executable
 add_executable(${CMAKE_PROJECT_NAME} src/main.cpp ${CMAKE_CURRENT_BINARY_DIR}/help.cpp)
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE src pages/src)
-target_compile_options(${CMAKE_PROJECT_NAME} PRIVATE -Wall -Wextra)
+target_compile_options(${CMAKE_PROJECT_NAME} PRIVATE -Wall -Wextra -Wvla)
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE pageslib babysharkcore)
 
 add_custom_command(
@@ -84,7 +84,7 @@ add_custom_command(
 if(BUILD_TESTING)
     add_executable(babyshark_packet_tests tests/packet_tests.cpp)
     target_link_libraries(babyshark_packet_tests PRIVATE babysharkcore)
-    target_compile_options(babyshark_packet_tests PRIVATE -Wall -Wextra)
+    target_compile_options(babyshark_packet_tests PRIVATE -Wall -Wextra -Wvla)
     target_compile_definitions(babyshark_packet_tests PRIVATE
         BABYSHARK_CONFIG_DIR="${CMAKE_SOURCE_DIR}/configs")
     add_test(NAME packet_regressions COMMAND babyshark_packet_tests)
@@ -93,8 +93,13 @@ if(BUILD_TESTING)
         tests/signal_tests.cpp
         ${CMAKE_CURRENT_BINARY_DIR}/help.cpp)
     target_link_libraries(babyshark_signal_tests PRIVATE pageslib babysharkcore)
-    target_compile_options(babyshark_signal_tests PRIVATE -Wall -Wextra)
+    target_compile_options(babyshark_signal_tests PRIVATE -Wall -Wextra -Wvla)
     add_test(NAME signal_shutdown COMMAND babyshark_signal_tests)
+
+    add_executable(babyshark_ui_geometry_tests tests/ui_geometry_tests.cpp)
+    target_link_libraries(babyshark_ui_geometry_tests PRIVATE pageslib babysharkcore)
+    target_compile_options(babyshark_ui_geometry_tests PRIVATE -Wall -Wextra -Wvla)
+    add_test(NAME ui_geometry COMMAND babyshark_ui_geometry_tests)
 endif()
 
 #Install instructions for main executable

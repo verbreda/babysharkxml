@@ -39,7 +39,7 @@ enum Cols
 
 PageList::PageList(WINDOW *pWin, uint32_t rows, uint32_t cols, Data &data) :
     PageBase(pWin, rows, cols, data, PAGE_NAME_LIST),
-    TableDef(data.Config, HEADER_ROW_START, (rows - 5) / 2, cols)
+    TableDef(data.Config, HEADER_ROW_START, ClampSubtract(rows, 5) / 2, cols)
 {
     m_selectedIdx = GetData().Lst.Count();
     m_hexViewRowStartOffset = 0;
@@ -51,11 +51,13 @@ PageList::PageList(WINDOW *pWin, uint32_t rows, uint32_t cols, Data &data) :
 
 void PageList::UpdateLayout(uint32_t rows, uint32_t cols)
 {
-    m_dividerRow = ((rows - 5) / 2 + 3);
+    const uint32_t tableRows = ClampSubtract(rows, 5) / 2;
+    m_dividerRow = tableRows + 3;
     m_pktViewStartRow = m_dividerRow + 1;
-    m_pktViewRowCount = GetInputRow() - m_pktViewStartRow - 1;
+    m_pktViewRowCount = ClampSubtract(GetInputRow(),
+        m_pktViewStartRow + 1);
 
-    TableDef::SetSize((rows - 5) / 2, cols);
+    TableDef::SetSize(tableRows, cols);
 }
 
 void PageList::Resize(uint32_t rows, uint32_t cols)
@@ -196,10 +198,12 @@ void PageList::DrawData()
         }
         else if (GetPacketView() == PacketViewDecode)
         {
-            // m_pktDataRows = StrNewlineCount(pEntry->pkt.ToString());
+            // One decode line per parsed field.
+            m_pktDataRows = static_cast<uint32_t>(pEntry->pkt.size());
         }
 
-        if (m_hexViewRowStartOffset + m_pktViewRowCount > m_pktDataRows)
+        if ((m_hexViewRowStartOffset > m_pktDataRows) ||
+            (m_pktViewRowCount > m_pktDataRows - m_hexViewRowStartOffset))
         {
             m_hexViewRowStartOffset = 0;
         }
@@ -405,7 +409,8 @@ void PageList::CtrlPageUp()
 
 void PageList::CtrlPageDown()
 {
-    if (m_hexViewRowStartOffset + m_pktViewRowCount < m_pktDataRows)
+    if ((m_pktViewRowCount > 0) &&
+        (m_hexViewRowStartOffset + m_pktViewRowCount < m_pktDataRows))
     {
         m_hexViewRowStartOffset += m_pktViewRowCount;
     }
@@ -418,7 +423,7 @@ void PageList::CtrlHome()
 
 void PageList::CtrlEnd()
 {
-    if (m_pktDataRows >= m_pktViewRowCount)
+    if ((m_pktViewRowCount > 0) && (m_pktDataRows >= m_pktViewRowCount))
     {
         m_hexViewRowStartOffset = m_pktDataRows - m_pktViewRowCount;
     }

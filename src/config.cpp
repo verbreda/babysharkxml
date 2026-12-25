@@ -24,6 +24,7 @@ SOFTWARE.
 
 #include "config.h"
 #include "logstore.h"
+#include "pkt_data.h"
 #include "pkt_parser_cfg.h"
 #include "pktstats.h"
 #include "theme.h"
@@ -235,6 +236,9 @@ Status_t ConfigData::ValidateViewFields(const PktParserCfg *pParserCfg) const
                     try
                     {
                         const std::regex pattern(data, std::regex::ECMAScript);
+                        // Cache the compiled pattern now so per-cell draws do
+                        // not recompile it at capture display rates.
+                        PktData::PrecompileFieldPattern(data);
                         bool matched = false;
                         for (const std::string &fieldName: fieldNames)
                         {

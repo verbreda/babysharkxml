@@ -74,6 +74,11 @@ class PktData : public PktDataMap
 
     std::string StringAt(const std::string &key) const;
 
+    // Compile and cache a view-config regex once so StringAt() does not
+    // recompile it for every table cell. Invalid patterns are remembered and
+    // simply never match. Safe to call from any thread.
+    static void PrecompileFieldPattern(const std::string &pattern);
+
     std::size_t hash() const
     {
         return m_hash;
