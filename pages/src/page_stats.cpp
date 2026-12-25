@@ -148,7 +148,7 @@ std::string PageStats::GetCellStringData(uint32_t entryIdx, uint32_t line, uint3
     }
 
     const pcap_iface_mgr::InterfaceInfo info = GetData().InterfaceAt(entryIdx);
-    const pcap_iface_mgr::InterfaceSession *pSession = GetData().SessionAt(entryIdx);
+    const auto pSession = GetData().SessionAt(entryIdx);
     if (pSession == nullptr || info.name.empty())
     {
         return "";
@@ -201,7 +201,7 @@ ThemeColor PageStats::GetCellForeColor(uint32_t entryIdx, uint32_t colIdx)
     {
         return THEME_COLOR_NORMAL_FG;
     }
-    const pcap_iface_mgr::InterfaceSession *pSession = GetData().SessionAt(entryIdx);
+    const auto pSession = GetData().SessionAt(entryIdx);
     if (pSession != nullptr && colIdx == COL_IDX_ID)
     {
         return THEME_COLOR_HEADER_FG;

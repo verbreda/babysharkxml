@@ -113,9 +113,8 @@ Data::~Data()
 
 Status_t Data::LoadInterfaces()
 {
-    // Query first so a failure leaves the previous interface list intact.
-    // discover_interfaces() preserves libpcap's enumeration order for the UI,
-    // while refresh() creates/updates the manager's sessions by name.
+    // One discovery result drives both the UI list (preserving libpcap's
+    // enumeration order) and the manager's sessions so they cannot diverge.
     std::string discoveryError;
     const std::vector<pcap_iface_mgr::InterfaceInfo> interfaces =
         pcap_iface_mgr::discover_interfaces(&discoveryError);
@@ -128,7 +127,7 @@ Status_t Data::LoadInterfaces()
         return STATUS_ERROR;
     }
 
-    const Status_t status = FromLibStatus(m_ifaceManager.refresh());
+    const Status_t status = FromLibStatus(m_ifaceManager.refresh(interfaces));
     if (status != STATUS_OK)
     {
         std::lock_guard<std::recursive_mutex> lock(m_ifaceMutex);
@@ -284,7 +283,7 @@ pcap_iface_mgr::InterfaceInfo Data::InterfaceAt(size_t idx) const
     return m_ifaceInfos[idx];
 }
 
-pcap_iface_mgr::InterfaceSession *Data::SessionAt(size_t idx)
+std::shared_ptr<pcap_iface_mgr::InterfaceSession> Data::SessionAt(size_t idx)
 {
     std::lock_guard<std::recursive_mutex> lock(m_ifaceMutex);
     if (idx >= m_ifaceInfos.size())
@@ -294,7 +293,7 @@ pcap_iface_mgr::InterfaceSession *Data::SessionAt(size_t idx)
     return m_ifaceManager.find(m_ifaceInfos[idx].name);
 }
 
-const pcap_iface_mgr::InterfaceSession *Data::SessionAt(size_t idx) const
+std::shared_ptr<const pcap_iface_mgr::InterfaceSession> Data::SessionAt(size_t idx) const
 {
     std::lock_guard<std::recursive_mutex> lock(m_ifaceMutex);
     if (idx >= m_ifaceInfos.size())
@@ -326,7 +325,7 @@ int32_t Data::InterfaceIndex(
 Status_t Data::OpenInterface(size_t idx)
 {
     const pcap_iface_mgr::InterfaceInfo info = InterfaceAt(idx);
-    const pcap_iface_mgr::InterfaceSession *session = SessionAt(idx);
+    const auto session = SessionAt(idx);
     if ((session == nullptr) || info.name.empty())
     {
         return STATUS_ERROR;
@@ -405,8 +404,7 @@ uint32_t Data::CapturingCount() const
     uint32_t count = 0;
     for (const auto &info: m_ifaceInfos)
     {
-        const pcap_iface_mgr::InterfaceSession *session =
-            m_ifaceManager.find(info.name);
+        const auto session = m_ifaceManager.find(info.name);
         if ((session != nullptr) && session->capture_active())
         {
             count++;

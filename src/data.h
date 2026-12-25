@@ -111,8 +111,8 @@ class Data
     // InterfaceSession/InterfaceInfo directly for status and packet actions.
     size_t InterfaceCount() const;
     pcap_iface_mgr::InterfaceInfo InterfaceAt(size_t idx) const;
-    pcap_iface_mgr::InterfaceSession *SessionAt(size_t idx);
-    const pcap_iface_mgr::InterfaceSession *SessionAt(size_t idx) const;
+    std::shared_ptr<pcap_iface_mgr::InterfaceSession> SessionAt(size_t idx);
+    std::shared_ptr<const pcap_iface_mgr::InterfaceSession> SessionAt(size_t idx) const;
     int32_t InterfaceIndex(
         const pcap_iface_mgr::InterfaceSession *session) const;
 

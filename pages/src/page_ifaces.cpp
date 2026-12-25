@@ -93,7 +93,7 @@ std::string PageIfaces::GetCellStringData(uint32_t entryIdx,
 {
     std::string str = "";
     const pcap_iface_mgr::InterfaceInfo info = GetData().InterfaceAt(entryIdx);
-    const pcap_iface_mgr::InterfaceSession *pSession =
+    const auto pSession =
         GetData().SessionAt(entryIdx);
     if ((pSession != nullptr) && !info.name.empty())
     {
@@ -156,7 +156,7 @@ uint32_t PageIfaces::GetHeaderCount(void)
 
 ThemeColor PageIfaces::GetCellForeColor(uint32_t entryIdx, uint32_t col)
 {
-    const pcap_iface_mgr::InterfaceSession *pSession =
+    const auto pSession =
         GetData().SessionAt(entryIdx);
 
     if (pSession != nullptr)
@@ -218,7 +218,7 @@ void PageIfaces::DrawData()
     {
         const pcap_iface_mgr::InterfaceInfo info =
             GetData().InterfaceAt(selectedPort);
-        const pcap_iface_mgr::InterfaceSession *pSession =
+        const auto pSession =
             GetData().SessionAt(selectedPort);
         if ((pSession != nullptr) && !info.name.empty())
         {
@@ -324,7 +324,7 @@ bool PageIfaces::OnKeyPress(int ch)
     case ' ':
         if (selectedPort < GetData().InterfaceCount())
         {
-            const pcap_iface_mgr::InterfaceSession *pSession =
+            const auto pSession =
                 GetData().SessionAt(selectedPort);
             if ((pSession != nullptr) && pSession->capture_active())
             {
@@ -364,7 +364,7 @@ bool PageIfaces::OnKeyPress(int ch)
             SetThemeColor(THEME_COLOR_NORMAL_FG, THEME_COLOR_PRIMARY_BG);
             if (STATUS_OK == InputStr("Set capture filter: ", tmpStr, 64))
             {
-                const pcap_iface_mgr::InterfaceSession *pSession =
+                const auto pSession =
                     GetData().SessionAt(selectedPort);
                 if (GetData().SetCaptureFilter(selectedPort, tmpStr) ==
                     STATUS_ERROR)

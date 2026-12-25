@@ -35,6 +35,7 @@ cppcheck src \
     "${COMPILER_INCLUDES[@]}" \
     --relative-paths="${ROOT_PATH}" \
     -DVERSION=\"${BABYSHARK_VERSION:-1.0}\" \
+    -D__linux__ \
     -q \
     --check-level=exhaustive \
     --enable=style,performance,warning,portability,missingInclude \

@@ -17,6 +17,7 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <memory>
 #include <algorithm>
 #include <stdexcept>
 #include <string>
@@ -702,6 +703,38 @@ int main()
                     data.Config.GetSelectedThemeName() == "midnightcommander",
                 "user appearance file was not loaded on reload");
             std::filesystem::remove_all(reloadDir);
+        }
+
+        // Interface discovery feeds both the UI list and the manager's
+        // sessions, and SessionAt() must return shared ownership that survives
+        // a subsequent reload removing the session.
+        {
+            Data data(configPath.string());
+            Check(data.LoadInterfaces() == STATUS_OK,
+                "interface discovery failed during tests");
+
+            std::shared_ptr<pcap_iface_mgr::InterfaceSession> held;
+            std::string heldName;
+            if (data.InterfaceCount() > 0)
+            {
+                held = data.SessionAt(0);
+                Check(held != nullptr && held->name() == data.InterfaceAt(0).name,
+                    "SessionAt did not return the discovered session");
+                if (held != nullptr)
+                {
+                    heldName = held->name();
+                }
+            }
+
+            Check(data.LoadInterfaces() == STATUS_OK,
+                "second interface discovery failed during tests");
+            if (held != nullptr)
+            {
+                // The interface is typically still present, but the held
+                // reference must remain valid either way.
+                Check(held->name() == heldName,
+                    "held interface session became invalid after reload");
+            }
         }
 
         std::filesystem::remove(configPath);

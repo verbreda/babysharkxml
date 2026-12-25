@@ -198,16 +198,15 @@ STATS / PROTOCOL COVERAGE / FEATURES
     Log-page/UI geometry tests. Consider making the existing ASan/UBSan CI
     job blocking after addressing known issues.
 
-15. [ ] Vendored pcap_iface_mgr has a shutdown/refresh use-after-free risk.
+15. [x] Vendored pcap_iface_mgr has a shutdown/refresh use-after-free risk.
         (MEDIUM; upstream dependency)
-    third_party/pcap_iface_mgr/src/interface_manager.cpp:97-153,238-247,
-    288+ (stats_thread_main). update_stats() copies raw InterfaceSession*
-    under the manager mutex and releases the lock before calling
-    session->stats().UpdateBandwidth(); refresh() removes sessions from the
-    map and destroys them outside the lock while the background stats thread
-    can still hold those pointers. Also Data::LoadInterfaces() calls
-    discover_interfaces() directly and then manager.refresh() discovers
-    again (src/data.cpp:121-133), so the two lists can diverge if interfaces
-    change between calls. Fix session lifetime/synchronization upstream
-    (shared ownership or draining under a lifecycle lock) and bump the
-    submodule; reuse one discovery result in Data.
+    FIXED upstream (pcap_iface_mgr commit "Use shared session ownership and
+    allow refresh from discovery results", submodule bumped): the manager now
+    stores sessions as std::shared_ptr, find() returns shared ownership, and
+    update_stats()/close_all()/set_event_callback() snapshot shared_ptrs, so
+    removing a session during refresh() can no longer free it while the stats
+    thread or a caller still holds it. Added
+    InterfaceManager::refresh(const std::vector<InterfaceInfo>&) and
+    Data::LoadInterfaces() now feeds its single discover_interfaces() result
+    to it, so the UI list and manager sessions cannot diverge. Data::SessionAt()
+    returns shared_ptr as well, keeping page draws safe across reloads.
