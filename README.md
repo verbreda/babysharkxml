@@ -75,13 +75,16 @@ cmake --build build/debug --parallel
 ctest --test-dir build/debug --output-on-failure
 ```
 
-The two test executables are:
+The test executables are:
 
 * `packet_regressions` (`tests/packet_tests.cpp`) — parser configuration
   loading/validation, built-in XML configs, packet parsing, IGMPv3 and PTP
-  value handling, capture-filter validation, and packet builder serialization.
+  value handling, capture-filter validation, view-regex caching/order,
+  duplicate-key and hash handling, and packet builder serialization.
 * `signal_shutdown` (`tests/signal_tests.cpp`) — self-pipe installation and
   consumption of termination signals.
+* `ui_geometry` (`tests/ui_geometry_tests.cpp`) — chart sizing, clamp, and
+  auto-scaling behavior on tiny terminals and high-rate series.
 
 Continuous integration also runs a cppcheck static-analysis job and an
 ASan/UBSan build (see `.github/workflows/ci.yml`).
@@ -109,7 +112,12 @@ contain `<format>` elements with `<field>` and `<decision>` children; view
 files contain `<tables>` with `<table>` and `<column>` definitions. The file
 passed on the command line (or `~/babyshark.xml`) stores the selected theme
 and theme colors. Press `L` in the application to reload parser/view configs
-and `S` to save the theme selection to that file.
+(including rebuilding table pages) and `S` to save the theme selection to that
+file.
+
+Errors and status notices are shown briefly in the input line at the bottom of
+the screen instead of blocking the UI. The views, capture, and keyboard input
+keep running while a notice is displayed.
 
 ## Debian package
 

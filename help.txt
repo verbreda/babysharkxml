@@ -46,6 +46,12 @@ W                 Toggle Wire/Data bytes and bandwidth  Stat
 Up/Down           Select theme                           Opts
 Up/Down/PgUp/PgDn/Home/End  Scroll help text            Help
 
+Messages
+
+Errors and status notices (for example an invalid capture filter or a
+successful config reload) appear briefly in the input line at the bottom of
+the screen. They do not block capture, statistics, or keyboard input.
+
 Config directories
 
 Parser/view XML files are loaded from /usr/share/babysharkxml/configs and
