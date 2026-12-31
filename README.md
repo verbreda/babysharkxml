@@ -1,5 +1,7 @@
 # BabySharkXML
 
+[![Coverage report](https://img.shields.io/badge/coverage-report-blue)](https://verbreda.github.io/babysharkxml/)
+
 BabySharkXML is a text-based network monitoring and packet-debugging tool
 configured by XML parser and view definitions. It is intended for embedded
 Linux systems without a display manager or where X11 forwarding is not
@@ -103,16 +105,23 @@ The test executables are:
 
 ## Coverage
 
-Build and run the suite with gcov instrumentation and print a line-coverage
-summary (requires `gcovr`):
+Build and run the suite with gcov instrumentation and produce a line-coverage
+report (requires `gcovr`):
 
 ```bash
 bash scripts/coverage.sh build/coverage
 ```
 
-The script configures with `BABYSHARK_COVERAGE=ON`, runs CTest, and writes
-`build/coverage/coverage.xml`. It covers `src/`, `pages/src/`, and
-`third_party/pcap_iface_mgr/src/`, excluding the vendored `tinyxml2`.
+The script configures with `BABYSHARK_COVERAGE=ON`, runs CTest, and writes a
+Cobertura report to `build/coverage/coverage.xml` and a browsable HTML tree to
+`build/coverage/coverage-html/index.html`. It covers `src/`, `pages/src/`, and
+`third_party/pcap_iface_mgr/src/`, excluding the vendored `tinyxml2`. When run
+in CI the summary is also written to the workflow run page.
+
+On every push to `main` the CI coverage job publishes that HTML tree to GitHub
+Pages, so the latest report is browsable at:
+
+<https://verbreda.github.io/babysharkxml/>
 
 Continuous integration also runs a cppcheck static-analysis job, a line
 coverage job, and an ASan/UBSan build (see `.github/workflows/ci.yml`).

@@ -99,6 +99,46 @@ jobs:
           path: build/coverage/coverage.xml
           if-no-files-found: warn
 
+      - name: Upload coverage HTML
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-html
+          path: build/coverage/coverage-html
+          if-no-files-found: warn
+
+  coverage-pages:
+    name: Publish coverage dashboard
+    needs: coverage
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Download coverage HTML
+        uses: actions/download-artifact@v8
+        with:
+          name: coverage-html
+          path: coverage-html
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v6
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: coverage-html
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
+
   cppcheck:
     name: Static analysis (cppcheck)
     runs-on: ubuntu-latest

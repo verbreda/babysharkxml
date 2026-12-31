@@ -2,3 +2,8 @@
 build
 screenshots
 .vscode/settings.json
+
+# gcov/gcovr coverage data and intermediate files
+*.gcov
+*.gcda
+*.gcno
