@@ -54,15 +54,15 @@ void PageView::Resize(uint32_t rows, uint32_t cols)
 void PageView::DrawHeaders()
 {
     const ConfigData &cfg = GetConfig();
+    const uint8_t headerFg = cfg.GetSelectedTheme().colors[THEME_COLOR_HEADER_FG];
+    const uint8_t headerBg = cfg.GetSelectedTheme().colors[THEME_COLOR_PRIMARY_BG];
 
     uint32_t row = HEADER_ROW_START;
 
     wmove(m_pWin, row, COL_S);
     wclrtobot(m_pWin);
 
-    setcolor(m_pWin,
-        cfg.GetSelectedTheme().colors[THEME_COLOR_HEADER_FG],
-        cfg.GetSelectedTheme().colors[THEME_COLOR_PRIMARY_BG]);
+    setcolor(m_pWin, headerFg, headerBg);
 
     if (m_viewColCount < m_pTableCfg->CalcTableWidth())
     {
@@ -76,11 +76,11 @@ void PageView::DrawHeaders()
         uint8_t bg = m_pTableCfg->at(colIdx).header1.bgColor;
         if (fg == ColorDefault)
         {
-            fg = cfg.GetSelectedTheme().colors[THEME_COLOR_HEADER_FG];
+            fg = headerFg;
         }
         if (bg == ColorDefault)
         {
-            bg = cfg.GetSelectedTheme().colors[THEME_COLOR_PRIMARY_BG];
+            bg = headerBg;
         }
         setcolor(m_pWin, fg, bg);
 
@@ -97,11 +97,11 @@ void PageView::DrawHeaders()
             bg = m_pTableCfg->at(colIdx).header2.bgColor;
             if (fg == ColorDefault)
             {
-                fg = cfg.GetSelectedTheme().colors[THEME_COLOR_HEADER_FG];
+                fg = headerFg;
             }
             if (bg == ColorDefault)
             {
-                bg = cfg.GetSelectedTheme().colors[THEME_COLOR_PRIMARY_BG];
+                bg = headerBg;
             }
             setcolor(m_pWin, fg, bg);
 
@@ -129,7 +129,8 @@ void PageView::DrawHeaders()
     }
 }
 
-std::string PageView::GetEntryAsString(uint32_t entryIdx, std::string fieldName)
+std::string PageView::GetEntryAsString(uint32_t entryIdx,
+    const std::string &fieldName)
 {
     if (fieldName == "index")
     {
@@ -173,24 +174,29 @@ std::string PageView::GetEntryAsString(uint32_t entryIdx, std::string fieldName)
     return result;
 }
 
-void PageView::DrawEntry(uint32_t entryIdx, uint32_t row)
+void PageView::DrawEntry(uint32_t entryIdx,
+    uint32_t row,
+    int32_t selectedIdx,
+    const Theme &theme)
 {
-    const ConfigData &cfg = GetConfig();
-
     if (entryIdx >= STREAM_MAX_COUNT)
     {
         return;
     }
 
+    const bool isSelected = (selectedIdx == static_cast<int32_t>(entryIdx));
+    const uint8_t selectedFg = theme.colors[THEME_COLOR_SELECTED_FG];
+    const uint8_t selectedBg = theme.colors[THEME_COLOR_SELECTED_BG];
+    const uint8_t normalFg = theme.colors[THEME_COLOR_NORMAL_FG];
+    const uint8_t primaryBg = theme.colors[THEME_COLOR_PRIMARY_BG];
+
     for (uint32_t line = 0; line < m_pTableCfg->GetRowsPerRecord(); line++)
     {
         wattroff(m_pWin, A_STANDOUT);
 
-        if (GetSelectedIdx() == (int32_t)entryIdx)
+        if (isSelected)
         {
-            setcolor(m_pWin,
-                cfg.GetSelectedTheme().colors[THEME_COLOR_SELECTED_FG],
-                cfg.GetSelectedTheme().colors[THEME_COLOR_SELECTED_BG]);
+            setcolor(m_pWin, selectedFg, selectedBg);
             mvwprintw(m_pWin,
                 row,
                 0,
@@ -219,11 +225,9 @@ void PageView::DrawEntry(uint32_t entryIdx, uint32_t row)
 
             wattroff(m_pWin, A_STANDOUT);
 
-            if (GetSelectedIdx() == (int32_t)entryIdx)
+            if (isSelected)
             {
-                setcolor(m_pWin,
-                    cfg.GetSelectedTheme().colors[THEME_COLOR_SELECTED_FG],
-                    cfg.GetSelectedTheme().colors[THEME_COLOR_SELECTED_BG]);
+                setcolor(m_pWin, selectedFg, selectedBg);
             }
             else
             {
@@ -241,11 +245,11 @@ void PageView::DrawEntry(uint32_t entryIdx, uint32_t row)
                 }
                 if (fg == ColorDefault)
                 {
-                    fg = cfg.GetSelectedTheme().colors[THEME_COLOR_NORMAL_FG];
+                    fg = normalFg;
                 }
                 if (bg == ColorDefault)
                 {
-                    bg = cfg.GetSelectedTheme().colors[THEME_COLOR_PRIMARY_BG];
+                    bg = primaryBg;
                 }
                 setcolor(m_pWin, fg, bg);
             }
@@ -287,11 +291,12 @@ void PageView::DrawData()
         m_scrollStartIdx = 1 + selectedIdx - entriesPerView;
     }
 
+    const Theme &theme = GetConfig().GetSelectedTheme();
     for (uint32_t entryIdx = m_scrollStartIdx;
         entryIdx < m_scrollStartIdx + entriesPerView;
         entryIdx++)
     {
-        DrawEntry(entryIdx, row);
+        DrawEntry(entryIdx, row, selectedIdx, theme);
         row += m_pTableCfg->GetRowsPerRecord();
     }
 

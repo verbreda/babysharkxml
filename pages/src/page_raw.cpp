@@ -26,6 +26,8 @@ SOFTWARE.
 #include "chart.h"
 #include "data.h"
 #include "draw_common.h"
+#include <chrono>
+#include <cstdint>
 #include <tgmath.h>
 #include <vector>
 
@@ -47,6 +49,17 @@ SOFTWARE.
 #define DATA_ROW_START    3
 #define PKT_VIEW_START    (DATA_ROW_START + 2)
 #define PKT_VIEW_ROWS     ClampSubtract(GetInputRow(), PKT_VIEW_START + 1)
+
+namespace
+{
+uint64_t SteadyNowMS()
+{
+    using clock = std::chrono::steady_clock;
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            clock::now().time_since_epoch()).count());
+}
+} // namespace
 
 PageRaw::PageRaw(WINDOW *pWin, uint32_t rows, uint32_t cols, Data &data) :
     PageBase(pWin, rows, cols, data, PAGE_NAME_RAW)
@@ -127,6 +140,7 @@ void PageRaw::DrawData()
     row = DATA_ROW_START;
 
     const uint32_t selectedIdx = GetData().Streams.SelectedIdx();
+    bool drewGraph = false;
 
     const bool visited = GetData().Streams.VisitItem(selectedIdx,
         [&](const StreamItem &item)
@@ -220,6 +234,18 @@ void PageRaw::DrawData()
             }
             else
             {
+                // Keep the Y scale across frames so it contracts gradually
+                // instead of collapsing whenever a burst leaves the window.
+                if (!m_graphScaleValid ||
+                    m_graphScaleStreamIdx != selectedIdx ||
+                    m_graphScaleWindowMS != m_windowMS)
+                {
+                    m_graphYScale.Reset();
+                    m_graphScaleStreamIdx = selectedIdx;
+                    m_graphScaleWindowMS = m_windowMS;
+                    m_graphScaleValid = true;
+                }
+
                 Chart ch("Stream bandwidth over time",
                     "ms",
                     "Mbps",
@@ -245,12 +271,22 @@ void PageRaw::DrawData()
                     intervalCount,
                     m_windowMS);
 
+                const ChartYScale yScale = m_graphYScale.Update(
+                    wireMbps.data(), intervalCount, SteadyNowMS());
+                ch.SetYScale(yScale);
+
                 ch.SetXMaxVal(item.GetLastUpdateTimeMS() & 0xffff);
                 ch.SetXMinVal(ClampSubtract(ch.GetXMaxVal(), m_windowMS));
                 ch.SetXIntervalVal(m_windowMS / 10);
-                ch.Draw(m_pWin, wireMbps.data(), intervalCount);
+                ch.Draw(m_pWin, wireMbps.data(), intervalCount, false);
+                drewGraph = true;
             }
         });
+
+    if (!drewGraph)
+    {
+        m_graphScaleValid = false;
+    }
 
     if (!visited)
     {

@@ -204,33 +204,22 @@ Chart::Chart(const std::string &_title,
     }
 }
 
-void Chart::AutoScaleY(const double *pSeries, uint32_t seriesCnt)
+ChartYScale Chart::ComputeNiceYScale(double headroomMaxVal)
 {
-    if ((pSeries == nullptr) || (seriesCnt == 0))
-    {
-        return;
-    }
+    ChartYScale scale;
 
-    double maxVal = 0.0;
-    for (uint32_t i = 0; i < seriesCnt; i++)
+    if (!std::isfinite(headroomMaxVal) || (headroomMaxVal < 0.0))
     {
-        if (std::isfinite(pSeries[i]) && (pSeries[i] > maxVal))
-        {
-            maxVal = pSeries[i];
-        }
+        headroomMaxVal = 0.0;
     }
-
-    // Keep the scale bounded so the integer axis fields cannot overflow.
-    if (maxVal > 4.0e9)
+    if (headroomMaxVal > 4.2e9)
     {
-        maxVal = 4.0e9;
+        headroomMaxVal = 4.2e9;
     }
-
-    // A little headroom keeps the highest sample just below the top line.
-    maxVal *= 1.05;
 
     const uint32_t targetIntervals = 5;
-    uint64_t maxRounded = static_cast<uint64_t>(std::ceil(maxVal));
+    uint64_t maxRounded =
+        static_cast<uint64_t>(std::ceil(headroomMaxVal));
     if (maxRounded < targetIntervals)
     {
         maxRounded = targetIntervals;
@@ -278,16 +267,26 @@ void Chart::AutoScaleY(const double *pSeries, uint32_t seriesCnt)
     }
 
     const uint64_t maxU32 = 0xFFFFFFFFull;
-    uint64_t yMax = step * intervals;
+    const uint64_t yMax = step * intervals;
 
-    yIntervalVal = (step > maxU32) ? static_cast<uint32_t>(maxU32) :
+    scale.yIntervalVal = (step > maxU32) ? static_cast<uint32_t>(maxU32) :
         static_cast<uint32_t>(step);
-    yIntervalCnt = (intervals > maxU32) ? static_cast<uint32_t>(maxU32) :
+    scale.yIntervalCnt = (intervals > maxU32) ? static_cast<uint32_t>(maxU32) :
         static_cast<uint32_t>(intervals);
-    yMaxVal = (yMax > maxU32) ? static_cast<uint32_t>(maxU32) :
+    scale.yMaxVal = (yMax > maxU32) ? static_cast<uint32_t>(maxU32) :
         static_cast<uint32_t>(yMax);
+    scale.yMinVal = 0;
 
-    yMinVal = 0;
+    return scale;
+}
+
+void Chart::SetYScale(const ChartYScale &scale)
+{
+    yMinVal = scale.yMinVal;
+    yMaxVal = scale.yMaxVal;
+    yIntervalVal = (scale.yIntervalVal > 0) ? scale.yIntervalVal : 1;
+    yIntervalCnt = (scale.yIntervalCnt > 0) ? scale.yIntervalCnt : 1;
+
     yScaleRowToVal = (plotRows > 0) ?
         static_cast<double>(yMaxVal) / static_cast<double>(plotRows) :
         1.0;
@@ -297,9 +296,112 @@ void Chart::AutoScaleY(const double *pSeries, uint32_t seriesCnt)
     }
 }
 
-void Chart::Draw(WINDOW *pWin, const double *pSeries, uint32_t seriesCnt)
+void Chart::AutoScaleY(const double *pSeries, uint32_t seriesCnt)
 {
-    AutoScaleY(pSeries, seriesCnt);
+    if ((pSeries == nullptr) || (seriesCnt == 0))
+    {
+        return;
+    }
+
+    double maxVal = 0.0;
+    for (uint32_t i = 0; i < seriesCnt; i++)
+    {
+        if (std::isfinite(pSeries[i]) && (pSeries[i] > maxVal))
+        {
+            maxVal = pSeries[i];
+        }
+    }
+
+    // Keep the scale bounded so the integer axis fields cannot overflow, and
+    // add a little headroom so the highest sample sits just below the top line.
+    if (maxVal > 4.0e9)
+    {
+        maxVal = 4.0e9;
+    }
+    maxVal *= 1.05;
+
+    SetYScale(ComputeNiceYScale(maxVal));
+}
+
+void ChartYAutoScaler::Reset()
+{
+    m_level = 0.0;
+    m_holdUntilMS = 0;
+    m_lastUpdateMS = 0;
+}
+
+ChartYScale ChartYAutoScaler::Update(const double *pSeries,
+    uint32_t seriesCnt,
+    uint64_t nowMS)
+{
+    if ((pSeries == nullptr) || (seriesCnt == 0))
+    {
+        if (m_level > 0.0)
+        {
+            return Chart::ComputeNiceYScale(m_level);
+        }
+        return Chart::ComputeNiceYScale(5.0);
+    }
+
+    double maxVal = 0.0;
+    for (uint32_t i = 0; i < seriesCnt; i++)
+    {
+        if (std::isfinite(pSeries[i]) && (pSeries[i] > maxVal))
+        {
+            maxVal = pSeries[i];
+        }
+    }
+    if (maxVal > 4.0e9)
+    {
+        maxVal = 4.0e9;
+    }
+
+    // Keep an unquantized internal level so the nice-step rounding is only
+    // applied to the output; otherwise quantization plateaus stall decay.
+    const double headroomMax = maxVal * 1.05;
+    const ChartYScale target = Chart::ComputeNiceYScale(headroomMax);
+
+    if ((m_level <= 0.0) || (headroomMax > m_level))
+    {
+        // Grow immediately so bursts are never clipped and hold the new peak.
+        m_level = headroomMax;
+        m_holdUntilMS = nowMS + HOLD_TIME_MS;
+    }
+    else if (nowMS < m_holdUntilMS)
+    {
+        // Within the dwell window after the last peak: hold steady.
+    }
+    else
+    {
+        // Decay smoothly toward the target based on elapsed wall time, so
+        // contraction is independent of UI refresh rate.
+        const uint64_t elapsedMS =
+            (nowMS > m_lastUpdateMS) ? (nowMS - m_lastUpdateMS) : 0;
+        const double decay =
+            std::exp(-static_cast<double>(elapsedMS) / DECAY_TIME_CONST_MS);
+        m_level = headroomMax + (m_level - headroomMax) * decay;
+
+        // Once the displayed nice band reaches the target band, settle exactly
+        // on the target so steady traffic does not keep micro-decaying.
+        if (Chart::ComputeNiceYScale(m_level).yMaxVal == target.yMaxVal)
+        {
+            m_level = headroomMax;
+        }
+    }
+
+    m_lastUpdateMS = nowMS;
+    return Chart::ComputeNiceYScale(m_level);
+}
+
+void Chart::Draw(WINDOW *pWin,
+    const double *pSeries,
+    uint32_t seriesCnt,
+    bool autoScaleY)
+{
+    if (autoScaleY)
+    {
+        AutoScaleY(pSeries, seriesCnt);
+    }
 
     int32_t plotTopRow = static_cast<int32_t>(plotBottomRow) -
         static_cast<int32_t>(plotRows);

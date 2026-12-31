@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 static void Check(bool condition, const std::string &message)
@@ -758,6 +759,43 @@ int main()
                 "unsigned field wider than 64 bits was accepted");
         }
 
+        // Multi-format configs must be well-formed XML with a single root
+        // element, and LoadFile must support both a bare <format> root and a
+        // <formats> wrapper root.
+        {
+            tinyxml2::XMLDocument igmpDoc;
+            Check(igmpDoc.LoadFile(
+                      (std::filesystem::path(BABYSHARK_CONFIG_DIR) /
+                          "format_igmp.xml").string().c_str()) ==
+                        tinyxml2::XML_SUCCESS,
+                "format_igmp.xml is not well-formed XML");
+            const tinyxml2::XMLElement *pRoot = igmpDoc.RootElement();
+            Check(pRoot != nullptr &&
+                    pRoot->NextSiblingElement() == nullptr &&
+                    igmpDoc.FirstChildElement("format") == nullptr,
+                "format_igmp.xml does not have a single wrapper root element");
+
+            {
+                std::ofstream wrapped(configPath);
+                wrapped << R"XML(
+<formats>
+  <format name="wrap-a">
+    <field name="type" type="unsigned" lengthBytes="1"
+        next="wrap-b.value" />
+  </format>
+  <format name="wrap-b">
+    <field name="value" type="unsigned" lengthBytes="1" next="DONE" />
+  </format>
+</formats>
+)XML";
+            }
+            PktParserCfg wrappedParser;
+            Check(wrappedParser.LoadFile(configPath.string()) == 0 &&
+                    wrappedParser.FindFieldByName("wrap-a.type") != nullptr &&
+                    wrappedParser.FindFieldByName("wrap-b.value") != nullptr,
+                "wrapper-root config did not load all formats");
+        }
+
         // Full config reload must stage parser, table, and UI settings
         // together: a failed reload leaves live config untouched, and a
         // successful reload replaces removed/edited tables.
@@ -860,6 +898,53 @@ int main()
                 Check(held->name() == heldName,
                     "held interface session became invalid after reload");
             }
+        }
+
+        // The bounded capture handoff queue must be drained by the parsing
+        // worker so captured frames reach the packet list and stream table.
+        {
+            Data data(configPath.string());
+            data.ConfigDirs = {BABYSHARK_CONFIG_DIR};
+            Check(data.LoadConfig() == STATUS_OK,
+                "failed to load built-in configs for capture worker test");
+
+            const uint8_t loopbackUdp[] = {
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x08, 0x00,
+                0x45, 0x00, 0x00, 0x21, 0x66, 0xb2, 0x40, 0x00, 0x40, 0x11,
+                0xd6, 0x17,
+                0x7f, 0x00, 0x00, 0x01, 0x7f, 0x00, 0x00, 0x01,
+                0xd5, 0x43, 0x27, 0x0f, 0x00, 0x0d, 0xfe, 0x20,
+                'h', 'e', 'l', 'l', 'o'
+            };
+            struct timeval ts = {1, 2};
+            Check(data.EnqueueCapturedPacket(1,
+                      loopbackUdp,
+                      static_cast<uint32_t>(sizeof(loopbackUdp)),
+                      ts),
+                "capture queue rejected initial packet");
+
+            bool drained = false;
+            for (int attempt = 0; attempt < 100; ++attempt)
+            {
+                if (data.Lst.Count() == 1 && data.CaptureQueueDepth() == 0)
+                {
+                    drained = true;
+                    break;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            Check(drained && data.CaptureDroppedPkts(1) == 0,
+                "capture worker did not drain the queue into the packet list");
+
+            bool streamPresent = false;
+            Check(data.Streams.VisitItem(0,
+                      [&streamPresent](const StreamItem &item)
+                      {
+                          streamPresent = item.IsInUse();
+                      }) && streamPresent,
+                "capture worker did not update the stream list");
         }
 
         std::filesystem::remove(configPath);

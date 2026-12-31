@@ -25,6 +25,7 @@ SOFTWARE.
 #ifndef PAGE_RAW_H
 #define PAGE_RAW_H
 
+#include "chart.h"
 #include "common.h"
 #include "data.h"
 #include "draw_common.h"
@@ -36,6 +37,10 @@ class PageRaw : public PageBase
     uint32_t m_pktDataRows = 0;
     PacketView m_pktView;
     uint32_t m_windowMS;
+    ChartYAutoScaler m_graphYScale;
+    uint32_t m_graphScaleStreamIdx = 0;
+    uint32_t m_graphScaleWindowMS = 0;
+    bool m_graphScaleValid = false;
 
   public:
     PageRaw(WINDOW *pWin, uint32_t rows, uint32_t cols, Data &data);

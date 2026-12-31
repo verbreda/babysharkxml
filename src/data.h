@@ -37,11 +37,14 @@ SOFTWARE.
 #include "interface_manager.hpp"
 
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 // BabyShark-specific interface state that does not belong in the generic pcap
@@ -52,10 +55,18 @@ struct InterfaceUiState
     std::string name;
     uint32_t id = 0;
     std::atomic<uint64_t> parserRejectedPacketCount{0};
+    std::atomic<uint64_t> captureDroppedPacketCount{0};
 
     InterfaceUiState() = default;
     InterfaceUiState(const InterfaceUiState &) = delete;
     InterfaceUiState &operator=(const InterfaceUiState &) = delete;
+};
+
+struct CapturedPacketWork
+{
+    uint32_t srcPort = 0;
+    std::vector<uint8_t> packet;
+    struct timeval timestamp{};
 };
 
 class Data
@@ -82,10 +93,21 @@ class Data
     uint32_t m_selectedIdx = 0;
     std::string m_lastQueryError;
 
+    // Bounded handoff from capture callbacks to the parsing/aggregation
+    // worker. Capture only copies and enqueues; parsing and flow updates run on
+    // the worker so backpressure is explicit.
+    static constexpr size_t CAPTURE_QUEUE_MAX = 1024;
+    mutable std::mutex m_captureQueueMutex;
+    std::condition_variable m_captureQueueCv;
+    std::deque<CapturedPacketWork> m_captureQueue;
+    std::thread m_captureWorkerThread;
+
     InterfaceUiState *StateAt(size_t idx);
     const InterfaceUiState *StateAt(size_t idx) const;
     void RebuildInterfaceState(
         const std::vector<pcap_iface_mgr::InterfaceInfo> &interfaces);
+    void CaptureWorker();
+    void StopCaptureWorker();
 
   public:
     Data();
@@ -120,9 +142,12 @@ class Data
     Status_t CloseInterface(size_t idx);
     Status_t SetCaptureFilter(size_t idx, const std::string &filter);
 
-    // App-owned parser-rejected packet count for an interface.
+    // App-owned parser-rejected and capture-queue drop counts for an interface.
     uint64_t ParserRejectedPkts(size_t idx) const;
     void AddParserRejectedPkt(size_t idx);
+    uint64_t CaptureDroppedPkts(size_t idx) const;
+    void AddCaptureDroppedPkt(size_t idx);
+    size_t CaptureQueueDepth() const;
 
     void LockInterfaces()
     {
@@ -270,6 +295,11 @@ class Data
     StreamList Streams;
     PktList Lst;
     PktStats Stats;
+
+    bool EnqueueCapturedPacket(uint32_t srcPort,
+        const uint8_t *packet,
+        uint32_t packetLen,
+        struct timeval timestamp);
 
     // Configuration objects
     ConfigData Config;

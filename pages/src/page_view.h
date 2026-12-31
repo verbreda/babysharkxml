@@ -56,8 +56,12 @@ class PageView : public PageBase, TableData
     int32_t GetSelectedIdx(void);
 
   private:
-    void DrawEntry(uint32_t entryIdx, uint32_t row);
-    std::string GetEntryAsString(uint32_t entryIdx, std::string fieldName);
+    void DrawEntry(uint32_t entryIdx,
+        uint32_t row,
+        int32_t selectedIdx,
+        const Theme &theme);
+    std::string GetEntryAsString(uint32_t entryIdx,
+        const std::string &fieldName);
 };
 
 #endif

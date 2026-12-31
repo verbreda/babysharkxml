@@ -28,7 +28,37 @@ SOFTWARE.
 #include "common.h"
 #include "page_base.h"
 #include <ncurses.h>
+#include <cstdint>
 #include <string>
+
+struct ChartYScale
+{
+    uint32_t yMinVal = 0;
+    uint32_t yMaxVal = 0;
+    uint32_t yIntervalVal = 1;
+    uint32_t yIntervalCnt = 1;
+};
+
+// Stateful Y-axis auto-scaler for live graphs (such as stream bandwidth).
+// Grows immediately to fit peaks so bursts are never clipped, holds the scale
+// for a dwell time after peaks, then decays gradually toward the current
+// series ceiling instead of snapping down as soon as a burst leaves the
+// sampling window.
+class ChartYAutoScaler
+{
+    static constexpr uint64_t HOLD_TIME_MS = 5000;
+    static constexpr double DECAY_TIME_CONST_MS = 4000.0;
+
+    double m_level = 0.0;
+    uint64_t m_holdUntilMS = 0;
+    uint64_t m_lastUpdateMS = 0;
+
+  public:
+    void Reset();
+    ChartYScale Update(const double *pSeries,
+        uint32_t seriesCnt,
+        uint64_t nowMS);
+};
 
 class Chart
 {
@@ -84,7 +114,9 @@ class Chart
   public:
     // Choose a "nice" Y-axis range from the series so values above the old
     // fixed 1000 Mbps ceiling (for example a 10G link) still fit.
+    static ChartYScale ComputeNiceYScale(double headroomMaxVal);
     void AutoScaleY(const double *pSeries, uint32_t seriesCnt);
+    void SetYScale(const ChartYScale &scale);
     Chart(const std::string &title,
         const std::string &xTitle,
         const std::string &yTitle,
@@ -212,7 +244,8 @@ class Chart
 
     void Draw(WINDOW *pWin,
         const double *pSeries,
-        uint32_t seriesCnt);
+        uint32_t seriesCnt,
+        bool autoScaleY = true);
 };
 
 #endif

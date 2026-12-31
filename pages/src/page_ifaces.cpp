@@ -207,44 +207,16 @@ void PageIfaces::DrawData()
     char status[256];
     const uint32_t selectedPort = GetData().SelectedIdx();
     bool hasSelection = false;
-    uint64_t oversized = 0;
-    uint64_t rejected = 0;
-    uint64_t rxPackets = 0;
-    uint64_t rxBytes = 0;
-    uint64_t rxBitsPerSecond = 0;
-    std::string interfaceName;
     GetData().LockInterfaces();
     if (selectedPort < GetData().InterfaceCount())
     {
-        const pcap_iface_mgr::InterfaceInfo info =
-            GetData().InterfaceAt(selectedPort);
-        const auto pSession =
-            GetData().SessionAt(selectedPort);
-        if ((pSession != nullptr) && !info.name.empty())
-        {
-            const pcap_iface_mgr::PacketStats &sessionStats =
-                pSession->stats();
-            hasSelection = true;
-            interfaceName = info.name;
-            oversized = sessionStats.rx_oversize_packets();
-            rejected = GetData().ParserRejectedPkts(selectedPort);
-            rxPackets = sessionStats.total_rx_packets();
-            rxBytes = sessionStats.total_rx_bytes();
-            rxBitsPerSecond = sessionStats.rx_bits_per_second();
-        }
+        hasSelection = (GetData().SessionAt(selectedPort) != nullptr);
     }
     GetData().UnlockInterfaces();
 
     if (hasSelection)
     {
-        snprintf(status, sizeof(status),
-            "[Space] RX [R]eload [F]ilter | %s rx=%llu pkts/%lluB %llubps over=%llu reject=%llu",
-            interfaceName.c_str(),
-            static_cast<unsigned long long>(rxPackets),
-            static_cast<unsigned long long>(rxBytes),
-            static_cast<unsigned long long>(rxBitsPerSecond),
-            static_cast<unsigned long long>(oversized),
-            static_cast<unsigned long long>(rejected));
+        snprintf(status, sizeof(status), "[Space] RX [R]eload [F]ilter");
     }
     else
     {

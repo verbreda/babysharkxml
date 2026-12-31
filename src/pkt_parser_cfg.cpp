@@ -439,7 +439,23 @@ int PktParserCfg::LoadFile(const std::string &filePath)
         return -1;
     }
 
-    XMLElement *pFormatNode = doc.FirstChildElement("format");
+    XMLElement *pRoot = doc.RootElement();
+    if (pRoot == nullptr)
+    {
+        return 0;
+    }
+
+    XMLElement *pFormatNode = nullptr;
+    if (std::string(pRoot->Name()) == "format")
+    {
+        pFormatNode = pRoot;
+    }
+    else
+    {
+        // Support a single wrapper root (e.g. <formats>) containing one or
+        // more <format> elements so config files remain well-formed XML.
+        pFormatNode = pRoot->FirstChildElement("format");
+    }
 
     // For each format
     while (pFormatNode)

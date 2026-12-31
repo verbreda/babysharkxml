@@ -38,6 +38,7 @@ SOFTWARE.
 #define COL_IDX_BW 5
 #define COL_IDX_OVERSIZE 6
 #define COL_IDX_ERRORS 7
+#define COL_IDX_OVERFLOW 8
 
 #define COL_WIDTH_ID 2
 #define COL_WIDTH_NAME IFNAMSIZ
@@ -47,20 +48,21 @@ SOFTWARE.
 #define COL_WIDTH_BW 9
 #define COL_WIDTH_OVERSIZE 9
 #define COL_WIDTH_ERRORS 9
+#define COL_WIDTH_OVERFLOW 9
 
 static const std::string g_colWireHeaders1[] =
 {
-    "", "", "", "Wire", "Packets", "BW", "Oversz", "Reject"
+    "", "", "", "Wire", "Packets", "BW", "Oversz", "Reject", "Overflow"
 };
 
 static const std::string g_colDataHeaders1[] =
 {
-    "", "", "", "Data", "Packets", "BW", "Oversz", "Reject"
+    "", "", "", "Data", "Packets", "BW", "Oversz", "Reject", "Overflow"
 };
 
 static const std::string g_colHeaders2[] =
 {
-    "Id", "IF", "Dir", "Bytes", "no.", "bps", "no.", "no."
+    "Id", "IF", "Dir", "Bytes", "no.", "bps", "no.", "no.", "no."
 };
 
 static const uint32_t g_colWidths[] =
@@ -72,7 +74,8 @@ static const uint32_t g_colWidths[] =
     COL_WIDTH_PKTS,
     COL_WIDTH_BW,
     COL_WIDTH_OVERSIZE,
-    COL_WIDTH_ERRORS
+    COL_WIDTH_ERRORS,
+    COL_WIDTH_OVERFLOW
 };
 
 static const Align g_colAlign[] =
@@ -80,6 +83,7 @@ static const Align g_colAlign[] =
     AlignRight,
     AlignLeft,
     AlignLeft,
+    AlignRight,
     AlignRight,
     AlignRight,
     AlignRight,
@@ -125,7 +129,7 @@ std::string PageStats::GetColumnHeader2(uint32_t colIdx)
 
 uint32_t PageStats::GetColumnCount(void)
 {
-    return 8;
+    return 9;
 }
 
 uint32_t PageStats::GetRowCount(void)
@@ -184,6 +188,9 @@ std::string PageStats::GetCellStringData(uint32_t entryIdx, uint32_t line, uint3
         return std::string(tmpStr);
     case COL_IDX_ERRORS:
         Base10ToSIStr(GetData().ParserRejectedPkts(entryIdx), tmpStr, sizeof(tmpStr));
+        return std::string(tmpStr);
+    case COL_IDX_OVERFLOW:
+        Base10ToSIStr(GetData().CaptureDroppedPkts(entryIdx), tmpStr, sizeof(tmpStr));
         return std::string(tmpStr);
     default:
         return "";

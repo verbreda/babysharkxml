@@ -103,12 +103,13 @@ Data::Data(const std::string &configFilePath) :
     }
 
     LoadConfig();
+
+    m_captureWorkerThread = std::thread(&Data::CaptureWorker, this);
 }
 
 Data::~Data()
 {
-    m_ifaceManager.close_all();
-    m_isRunning = false;
+    StopThreads();
 }
 
 Status_t Data::LoadInterfaces()
@@ -219,12 +220,88 @@ static void captureCallback(pcap_iface_mgr::InterfaceSession &session,
         return;
     }
 
-    if (!pData->ProcessCapturedPacket(static_cast<uint32_t>(portId),
+    // Count captured packets at ingress so UI counters reflect capture even
+    // when the parse/aggregation queue applies backpressure.
+    pData->Stats.AddToStats(packet.length);
+
+    if (!pData->EnqueueCapturedPacket(static_cast<uint32_t>(portId),
             packet.data,
             packet.length,
             packet.timestamp))
     {
-        pData->AddParserRejectedPkt(static_cast<size_t>(portId));
+        pData->AddCaptureDroppedPkt(static_cast<size_t>(portId));
+    }
+}
+
+bool Data::EnqueueCapturedPacket(uint32_t srcPort,
+    const uint8_t *packet,
+    uint32_t packetLen,
+    struct timeval timestamp)
+{
+    if ((packet == nullptr) || (packetLen == 0) || !m_isRunning.load() || IsPaused())
+    {
+        return false;
+    }
+
+    CapturedPacketWork work;
+    work.srcPort = srcPort;
+    work.timestamp = timestamp;
+    work.packet.assign(packet, packet + packetLen);
+
+    {
+        std::lock_guard<std::mutex> lock(m_captureQueueMutex);
+        if (m_captureQueue.size() >= CAPTURE_QUEUE_MAX)
+        {
+            return false;
+        }
+        m_captureQueue.push_back(std::move(work));
+    }
+    m_captureQueueCv.notify_one();
+    return true;
+}
+
+void Data::CaptureWorker()
+{
+    for (;;)
+    {
+        CapturedPacketWork work;
+        {
+            std::unique_lock<std::mutex> lock(m_captureQueueMutex);
+            m_captureQueueCv.wait(lock,
+                [this]()
+                {
+                    return !m_isRunning.load() || !m_captureQueue.empty();
+                });
+            if (m_captureQueue.empty())
+            {
+                return;
+            }
+            work = std::move(m_captureQueue.front());
+            m_captureQueue.pop_front();
+        }
+
+        if (IsPaused())
+        {
+            continue;
+        }
+
+        if (!ProcessCapturedPacket(work.srcPort,
+                work.packet.data(),
+                static_cast<uint32_t>(work.packet.size()),
+                work.timestamp))
+        {
+            AddParserRejectedPkt(work.srcPort);
+        }
+    }
+}
+
+void Data::StopCaptureWorker()
+{
+    m_isRunning.store(false);
+    m_captureQueueCv.notify_all();
+    if (m_captureWorkerThread.joinable())
+    {
+        m_captureWorkerThread.join();
     }
 }
 
@@ -233,12 +310,7 @@ bool Data::ProcessCapturedPacket(uint32_t srcPort,
     uint32_t packetLen,
     struct timeval timestamp)
 {
-    if (packetLen == 0)
-    {
-        return false;
-    }
-    Stats.AddToStats(packetLen);
-    if (IsPaused())
+    if ((packet == nullptr) || (packetLen == 0))
     {
         return false;
     }
@@ -398,6 +470,27 @@ void Data::AddParserRejectedPkt(size_t idx)
     }
 }
 
+uint64_t Data::CaptureDroppedPkts(size_t idx) const
+{
+    const InterfaceUiState *state = StateAt(idx);
+    return (state != nullptr) ? state->captureDroppedPacketCount.load() : 0;
+}
+
+void Data::AddCaptureDroppedPkt(size_t idx)
+{
+    InterfaceUiState *state = StateAt(idx);
+    if (state != nullptr)
+    {
+        state->captureDroppedPacketCount.fetch_add(1);
+    }
+}
+
+size_t Data::CaptureQueueDepth() const
+{
+    std::lock_guard<std::mutex> lock(m_captureQueueMutex);
+    return m_captureQueue.size();
+}
+
 uint32_t Data::CapturingCount() const
 {
     std::lock_guard<std::recursive_mutex> lock(m_ifaceMutex);
@@ -446,15 +539,17 @@ bool Data::IsIPv4Me(const IPv4Address &ipv4) const
 void Data::StopThreads(void)
 {
     m_ifaceManager.close_all();
-    m_isRunning = false;
+    StopCaptureWorker();
 }
 
 void Data::UpdateStats()
 {
     if (!m_isPaused)
     {
+        // Interface session stats are maintained by the manager's background
+        // stats thread (1000 ms period, 3000 ms window), so only update the
+        // app-owned global and per-stream bandwidth here.
         Stats.UpdateBandwidth(3000);
-        m_ifaceManager.update_stats(3000);
         Streams.UpdateStats();
     }
 }
