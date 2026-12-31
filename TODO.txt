@@ -1,14 +1,10 @@
 Architecture improvements to consider
 ======================================
 
-1. [ ] Separate packet capture, parsing, flow aggregation, and UI delivery. Use a
-    bounded queue between capture and parsing so backpressure and packet drops
-    are explicit.
-
-2. [ ] Represent protocol lengths declaratively. Replace IPv4/UDP-specific length
+1. [ ] Represent protocol lengths declaratively. Replace IPv4/UDP-specific length
     special cases with schema-defined units and adjustments.
 
-3. [ ] Expand automated checks with ThreadSanitizer coverage, property-based or
+2. [ ] Expand automated checks with ThreadSanitizer coverage, property-based or
     fuzz testing for parser configurations and packet bytes, and tests for
     packet-capture truncation behavior.
 
@@ -16,7 +12,7 @@ CODE REVIEW FINDINGS
 ====================
 Items below were found during a source review and are not yet fixed.
 File:line references are to the current revision and should be rechecked
-after refactors. Existing architecture items 1-3 above are not repeated.
+after refactors. Existing architecture items 1-2 above are not repeated.
 
 CONFIG / PACKAGING / BUILD
 --------------------------
@@ -30,19 +26,10 @@ CONFIG / PACKAGING / BUILD
     Either persist the user-editable settings or make the UI/doc wording
     explicit about what S saves.
 
-DOCUMENTATION / CONFIG FORMAT
------------------------------
-
-2. [ ] format_igmp.xml is not well-formed XML as a whole. (LOW)
-    configs/format_igmp.xml:1-12 contains three top-level <format>
-    elements. tinyxml2 accepts this and the parser loops siblings, but other
-    XML editors/validators reject it. Split the formats into separate files
-    or support a single wrapper root element in PktParserCfg::LoadFile().
-
 STATS / PROTOCOL COVERAGE / FEATURES
 ------------------------------------
 
-3. [ ] Protocol edge cases worth tightening. (MEDIUM)
+2. [ ] Protocol edge cases worth tightening. (MEDIUM)
     - UDP parser rejects a datagram whose declared length exceeds captured
       bytes (format_udp.xml/parser length check); consider clamping/reporting
       truncation like babyshark's UDP parser so ports and partial payloads
@@ -53,37 +40,34 @@ STATS / PROTOCOL COVERAGE / FEATURES
     - TCP format ignores data-offset/options: payload always starts after the
       fixed 20-byte header, so TCP options are shown as payload; validate
       data-offset >= 5 and add a dynamic options field (with declarative
-      length support from architecture item 2).
+      length support from architecture item 1).
     - IPv6 next-header extension chain/traversal is not decoded (relates to
-      architecture item 2); add Hop-by-Hop/Routing/Fragment/Destination
+      architecture item 1); add Hop-by-Hop/Routing/Fragment/Destination
       Options handling and upper-layer dispatch.
     - ProcessConfig() hardcodes the parse start node to "eth.dst-mac"
       (src/pkt_parser_cfg.cpp:579-585); make the start format/field
       configurable so non-Ethernet configs can be tested/reused.
 
-4. [ ] Performance polish. (LOW)
-    - pages/src/page_view.cpp:56,192,302 copies ConfigData (including
-      Themes vector/strings and Tables vector) on every header draw, frame,
-      and row; page_view.cpp:302's local cfg is unused. config.h:56-59
-      GetSelectedTheme() also returns Theme by value and is called repeatedly
-      per cell. Use const ConfigData&/const Theme& and cache selected theme
-      colors.
-    - Data::UpdateStats() (src/data.cpp:472-481) calls
-      m_ifaceManager.update_stats(3000) at 20 Hz while the manager already
-      runs its own 1000 ms background stats thread; remove the duplicate
-      update or lower the UI cadence.
-    - pages/src/page_view.cpp:199-295 recomputes SelectedIdx/locks per row;
-      snapshot selection and theme colors once per DrawData().
-
-5. [ ] Test coverage suggestions. (LOW/MEDIUM)
-    IPv6 round-trip/error cases, malformed view/table XML and single-field
-    columns, parser type/length validation, view data-field validation, atomic
-    reload/missing-appearance regressions, log-store bounds/parser-error
-    routing, PktStats data/wire bandwidth, list snapshot/scoped-accessor
-    behavior, parser rejection cases, view regex caching/order, duplicate-key
-    and hash handling, and chart geometry/auto-scaling are now covered in
-    tests/packet_tests.cpp and tests/ui_geometry_tests.cpp. Still add signal
-    handler restoration/reinstall behavior tests in tests/signal_tests.cpp,
-    builder cycle/index-reset behavior tests, repeated packet
-    generation/truncation cases, and Log-page geometry tests. Consider making
-    the existing ASan/UBSan CI job blocking after addressing known issues.
+3. [ ] Test coverage — remaining gaps. (LOW/MEDIUM)
+    The core, parser/protocol, UI-page, signal, vendored-library, and coverage
+    work was added in this revision:
+    - tests/core_tests.cpp: PktBuilder auto-fill/decisions/defaults/cycle
+      guard, PktDataValue conversion/comparison/formatting and error paths,
+      address and bit/hex helpers, colors/themes and appearance XML
+      round-trip, PktStats counters/SI/GetStatsByName, StreamList/StreamItem
+      add-update/sort/compare/aging/navigation, table geometry, and
+      parser-config error cases.
+    - tests/parser_protocol_tests.cpp: table-driven ARP/ICMP/TCP/IGMP/IPv6/
+      MPLS/BPDU/AVTP/PTP/VLAN decode plus truncated/oversized/null rejection.
+    - tests/ui_tests.cpp: off-screen (newterm) drawing and input for the shared
+      table/chart widgets and every page (including Log-page geometry).
+    - tests/signal_tests.cpp: SIGTERM/SIGHUP/SIGINT, repeated
+      install/shutdown, back-to-back collapse, and reinstall.
+    - Vendored pcap_iface_mgr tests now build with BUILD_TESTING; a
+      BABYSHARK_COVERAGE option and scripts/coverage.sh join the CI coverage
+      job.
+    Still open: property-based/fuzz testing for parser configs and packet
+    bytes (architecture item 2), deeper capture-truncation behavior, the GUI
+    event loop wiring, and real capture open/close/filter lifecycle. Consider
+    making the existing ASan/UBSan CI job blocking after addressing known
+    issues.

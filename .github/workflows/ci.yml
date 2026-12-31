@@ -73,6 +73,32 @@ jobs:
           path: ${{ matrix.build_dir }}/*.deb
           if-no-files-found: error
 
+  coverage:
+    name: Line coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake xxd libpcap-dev libncurses-dev gcovr
+
+      - name: Build, test, and report coverage
+        run: bash scripts/coverage.sh build/coverage
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-report
+          path: build/coverage/coverage.xml
+          if-no-files-found: warn
+
   cppcheck:
     name: Static analysis (cppcheck)
     runs-on: ubuntu-latest

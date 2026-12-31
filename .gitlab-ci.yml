@@ -29,6 +29,16 @@ static_analysis:
     - echo "Running cppcheck static analysis..."
     - bash scripts/run_cppcheck.sh
 
+coverage:
+  stage: test
+  script:
+    - echo "Building with gcov coverage instrumentation..."
+    - bash scripts/coverage.sh build/coverage
+  artifacts:
+    paths:
+      - build/coverage/coverage.xml
+    expire_in: 1 week
+
 deploy-job:      # This job runs in the deploy stage.
   stage: deploy  # It only runs when both jobs in the test stage complete successfully.
   environment: production

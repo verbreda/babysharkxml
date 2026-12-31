@@ -50,12 +50,24 @@ if(BABYSHARK_SANITIZE)
     add_link_options(-fsanitize=address,undefined)
 endif()
 
+option(BABYSHARK_COVERAGE "Build with gcov coverage instrumentation" OFF)
+if(BABYSHARK_COVERAGE)
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+        message(FATAL_ERROR "BABYSHARK_COVERAGE requires Clang or GCC")
+    endif()
+    add_compile_options(--coverage -O0 -g)
+    add_link_options(--coverage)
+endif()
+
 add_compile_definitions(VERSION=\"${CMAKE_PROJECT_VERSION}\")
 
 # Shared pcap/interface library, vendored as the third_party/pcap_iface_mgr
-# submodule. Build its tests only when building it standalone.
-set(PCAP_IFACE_MGR_BUILD_TESTS OFF CACHE BOOL
-    "Build pcap_iface_mgr tests" FORCE)
+# submodule. Run its test suite alongside the application tests when testing is
+# enabled (unless the caller explicitly opted out).
+if(NOT DEFINED PCAP_IFACE_MGR_BUILD_TESTS)
+    set(PCAP_IFACE_MGR_BUILD_TESTS ${BUILD_TESTING} CACHE BOOL
+        "Build pcap_iface_mgr tests")
+endif()
 add_subdirectory(third_party/pcap_iface_mgr
                  ${CMAKE_CURRENT_BINARY_DIR}/pcap_iface_mgr)
 
@@ -100,6 +112,29 @@ if(BUILD_TESTING)
     target_link_libraries(babyshark_ui_geometry_tests PRIVATE pageslib babysharkcore)
     target_compile_options(babyshark_ui_geometry_tests PRIVATE -Wall -Wextra -Wvla)
     add_test(NAME ui_geometry COMMAND babyshark_ui_geometry_tests)
+
+    add_executable(babyshark_core_tests tests/core_tests.cpp)
+    target_link_libraries(babyshark_core_tests PRIVATE pageslib babysharkcore)
+    target_compile_options(babyshark_core_tests PRIVATE -Wall -Wextra -Wvla)
+    target_compile_definitions(babyshark_core_tests PRIVATE
+        BABYSHARK_CONFIG_DIR="${CMAKE_SOURCE_DIR}/configs")
+    add_test(NAME core_units COMMAND babyshark_core_tests)
+
+    add_executable(babyshark_parser_tests tests/parser_protocol_tests.cpp)
+    target_link_libraries(babyshark_parser_tests PRIVATE babysharkcore)
+    target_compile_options(babyshark_parser_tests PRIVATE -Wall -Wextra -Wvla)
+    target_compile_definitions(babyshark_parser_tests PRIVATE
+        BABYSHARK_CONFIG_DIR="${CMAKE_SOURCE_DIR}/configs")
+    add_test(NAME parser_protocols COMMAND babyshark_parser_tests)
+
+    add_executable(babyshark_ui_tests
+        tests/ui_tests.cpp
+        ${CMAKE_CURRENT_BINARY_DIR}/help.cpp)
+    target_link_libraries(babyshark_ui_tests PRIVATE pageslib babysharkcore)
+    target_compile_options(babyshark_ui_tests PRIVATE -Wall -Wextra -Wvla)
+    target_compile_definitions(babyshark_ui_tests PRIVATE
+        BABYSHARK_CONFIG_DIR="${CMAKE_SOURCE_DIR}/configs")
+    add_test(NAME ui_pages COMMAND babyshark_ui_tests)
 endif()
 
 #Install instructions for main executable

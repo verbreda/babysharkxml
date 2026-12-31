@@ -61,9 +61,12 @@ Useful CMake options:
   release tags use the tag version without the leading `v`)
 * `BABYSHARK_WERROR` — treat compiler warnings as errors (default `OFF`)
 * `BABYSHARK_SANITIZE` — build with AddressSanitizer and UBSan (default `OFF`)
+* `BABYSHARK_COVERAGE` — build with gcov coverage instrumentation (GCC/Clang,
+  default `OFF`)
 * `BABYSHARK_DEB_SETCAP` — include the capabilities postinst in the Debian
   package (default `ON`)
-* `BUILD_TESTING` — build the packet and signal regression tests (default `ON`)
+* `BUILD_TESTING` — build the regression tests and the vendored
+  `pcap_iface_mgr` test suite (default `ON`)
 
 ## Building and running tests
 
@@ -81,13 +84,39 @@ The test executables are:
   loading/validation, built-in XML configs, packet parsing, IGMPv3 and PTP
   value handling, capture-filter validation, view-regex caching/order,
   duplicate-key and hash handling, and packet builder serialization.
-* `signal_shutdown` (`tests/signal_tests.cpp`) — self-pipe installation and
-  consumption of termination signals.
+* `core_units` (`tests/core_tests.cpp`) — packet builder auto-fill/decisions/
+  defaults/error paths, `PktDataValue` conversions/comparisons/formatting,
+  address and bit/hex helpers, colors/themes and appearance XML round-trip,
+  `PktStats` counters and SI formatting, `StreamList`/`StreamItem` behavior,
+  table geometry, and parser-config error handling.
+* `parser_protocols` (`tests/parser_protocol_tests.cpp`) — table-driven decode
+  tests for ARP, ICMP, TCP, IGMP, IPv6, MPLS, BPDU, AVTP, 1588v2 PTP and
+  802.1Q VLAN frames, plus truncated/oversized/null rejection.
+* `signal_shutdown` (`tests/signal_tests.cpp`) — self-pipe installation,
+  consumption, repeated install/shutdown, and `SIGTERM`/`SIGHUP`/`SIGINT`.
 * `ui_geometry` (`tests/ui_geometry_tests.cpp`) — chart sizing, clamp, and
   auto-scaling behavior on tiny terminals and high-rate series.
+* `ui_pages` (`tests/ui_tests.cpp`) — off-screen (`newterm`) drawing and input
+  tests for the shared table/chart widgets and every application page.
+* `pcap_iface_mgr_packet_stats`, `pcap_iface_mgr_auto_stats`,
+  `pcap_iface_mgr_loopback` — the vendored library's own test suite (the
+  loopback test is skipped without a loopback device/privileges).
 
-Continuous integration also runs a cppcheck static-analysis job and an
-ASan/UBSan build (see `.github/workflows/ci.yml`).
+## Coverage
+
+Build and run the suite with gcov instrumentation and print a line-coverage
+summary (requires `gcovr`):
+
+```bash
+bash scripts/coverage.sh build/coverage
+```
+
+The script configures with `BABYSHARK_COVERAGE=ON`, runs CTest, and writes
+`build/coverage/coverage.xml`. It covers `src/`, `pages/src/`, and
+`third_party/pcap_iface_mgr/src/`, excluding the vendored `tinyxml2`.
+
+Continuous integration also runs a cppcheck static-analysis job, a line
+coverage job, and an ASan/UBSan build (see `.github/workflows/ci.yml`).
 
 ## Running
 
@@ -108,8 +137,9 @@ files in:
 2. `./configs` relative to the current working directory (source tree)
 
 All `.xml` files found in those directories are loaded. Parser format files
-contain `<format>` elements with `<field>` and `<decision>` children; view
-files contain `<tables>` with `<table>` and `<column>` definitions. The file
+contain `<format>` elements with `<field>` and `<decision>` children, either
+directly under a `<format>` root or grouped inside a `<formats>` wrapper root;
+view files contain `<tables>` with `<table>` and `<column>` definitions. The file
 passed on the command line (or `~/babyshark.xml`) stores the selected theme
 and theme colors. Press `L` in the application to reload parser/view configs
 (including rebuilding table pages) and `S` to save the theme selection to that
