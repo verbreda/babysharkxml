@@ -27,11 +27,48 @@
 #include "common.h"
 #include "logstore.h"
 #include <algorithm>
+#include <cerrno>
+#include <cstdlib>
 #include <limits>
 #include <string>
 
 #include <tinyxml2.h>
 using namespace tinyxml2;
+
+namespace
+{
+
+// Declarative units for dynamic (lengthField) fields. A unit maps a raw
+// length count to its size in bits; the default is one byte per count.
+int LengthUnitBitsFromString(const std::string &unit)
+{
+    if (unit == "bytes")
+    {
+        return 8;
+    }
+    if (unit == "words32")
+    {
+        return 32;
+    }
+    return -1;
+}
+
+bool ParseLengthAdjust(const std::string &text, int32_t &out)
+{
+    errno = 0;
+    char *pEnd = nullptr;
+    const long value = std::strtol(text.c_str(), &pEnd, 10);
+    if (errno != 0 || pEnd == text.c_str() || *pEnd != '\0' ||
+        value < std::numeric_limits<int32_t>::min() ||
+        value > std::numeric_limits<int32_t>::max())
+    {
+        return false;
+    }
+    out = static_cast<int32_t>(value);
+    return true;
+}
+
+} // namespace
 
 PktParserCfg::PktParserCfg()
 {
@@ -153,6 +190,8 @@ PktParserCfgField *PktParserCfg::ParseField(PktParserCfgFormat *pFormat,
     unsigned int lengthBytes = 0;
     const char *nodeNext = NULL;
     const char *lengthField = NULL;
+    const char *lengthUnit = NULL;
+    const char *lengthAdjust = NULL;
     const char *hashed = NULL;
     const char *defaultValue = NULL;
 
@@ -199,6 +238,47 @@ PktParserCfgField *PktParserCfg::ParseField(PktParserCfgFormat *pFormat,
         LogError("parser")
             << "ERROR: empty lengthField for field " << nodeName;
         return nullptr;
+    }
+
+    lengthUnit = pNode->Attribute("lengthUnit");
+    lengthAdjust = pNode->Attribute("lengthAdjust");
+    if (lengthField == nullptr &&
+        (lengthUnit != nullptr || lengthAdjust != nullptr))
+    {
+        LogError("parser")
+            << "ERROR: field " << nodeName
+            << " specifies lengthUnit or lengthAdjust without lengthField";
+        return nullptr;
+    }
+
+    // Declarative length decoding: an optional named unit scales the
+    // referenced length value and an optional signed adjustment is added
+    // before scaling. Defaults preserve the plain "value in bytes" behavior.
+    uint32_t lengthUnitBits = 8;
+    int32_t lengthAdjustValue = 0;
+    if (lengthField != nullptr)
+    {
+        if (lengthUnit != nullptr)
+        {
+            const int unitBits = LengthUnitBitsFromString(lengthUnit);
+            if (unitBits < 0)
+            {
+                LogError("parser")
+                    << "ERROR: unsupported lengthUnit " << lengthUnit
+                    << " for field " << nodeName;
+                return nullptr;
+            }
+            lengthUnitBits = static_cast<uint32_t>(unitBits);
+        }
+
+        if (lengthAdjust != nullptr &&
+            !ParseLengthAdjust(lengthAdjust, lengthAdjustValue))
+        {
+            LogError("parser")
+                << "ERROR: invalid lengthAdjust " << lengthAdjust
+                << " for field " << nodeName;
+            return nullptr;
+        }
     }
 
     const bool hasLengthBytes = pNode->Attribute("lengthBytes") != nullptr;
@@ -349,6 +429,9 @@ PktParserCfgField *PktParserCfg::ParseField(PktParserCfgFormat *pFormat,
             lengthField,
             nodeNextString);
     }
+
+    pNewField->SetLengthUnitBits(lengthUnitBits);
+    pNewField->SetLengthAdjust(lengthAdjustValue);
 
     defaultValue = pNode->Attribute("default");
 

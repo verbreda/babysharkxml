@@ -39,7 +39,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential cmake xxd libpcap-dev libncurses-dev \
+            build-essential cmake libpcap-dev libncurses-dev \
             libcap2-bin dpkg-dev file
 
       - name: Configure
@@ -86,7 +86,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential cmake xxd libpcap-dev libncurses-dev gcovr
+            build-essential cmake libpcap-dev libncurses-dev gcovr
 
       - name: Build, test, and report coverage
         run: bash scripts/coverage.sh build/coverage
@@ -131,7 +131,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential cmake xxd libpcap-dev libncurses-dev \
+            build-essential cmake libpcap-dev libncurses-dev \
             libcap2-bin dpkg-dev file
 
       - name: Configure

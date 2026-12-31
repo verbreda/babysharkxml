@@ -25,6 +25,12 @@ SOFTWARE.
 #include "page_help.h"
 #include "draw_common.h"
 
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <vector>
+
 #define COL_1          COL_S
 #define COL_1_WIDTH    16
 #define COL_2          (COL_1 + COL_1_WIDTH + COL_GAP)
@@ -33,18 +39,53 @@ SOFTWARE.
 #define DATA_ROW_START 3
 #define DATA_ROWS      ClampSubtract(m_pageRows, 5)
 
-extern unsigned int help_len;
-extern unsigned char help[];
+namespace {
+
+// The user guide is installed as documentation and read at runtime instead of
+// being embedded into the binary. Search order: an explicit override, the
+// installed location, then the current working directory (where CMake also
+// places a copy so the Help page works from the build tree).
+constexpr const char *DEFAULT_HELP_PATH = "/usr/share/doc/babysharkxml/help.txt";
+
+std::string LoadHelpDoc()
+{
+    std::vector<std::string> candidates;
+
+    if (const char *overridePath = std::getenv("BABYSHARK_HELP_FILE"))
+    {
+        if (*overridePath != '\0')
+        {
+            candidates.emplace_back(overridePath);
+        }
+    }
+
+    candidates.emplace_back(DEFAULT_HELP_PATH);
+    candidates.emplace_back("help.txt");
+
+    for (const std::string &path : candidates)
+    {
+        std::ifstream in(path, std::ios::binary);
+        if (in)
+        {
+            return std::string(std::istreambuf_iterator<char>(in),
+                std::istreambuf_iterator<char>());
+        }
+    }
+
+    return std::string();
+}
+
+} // namespace
 
 PageHelp::PageHelp(WINDOW *pWin, uint32_t rows, uint32_t cols, Data &data) :
-    PageBase(pWin, rows, cols, data, PAGE_NAME_HELP)
+    PageBase(pWin, rows, cols, data, PAGE_NAME_HELP),
+    m_scrollHelpStartRow(0),
+    m_helpDocRows(1),
+    m_helpDoc(LoadHelpDoc())
 {
-    m_scrollHelpStartRow = 0;
-
-    m_helpDocRows = 1;
-    for (unsigned int i = 0; i < help_len; i++)
+    for (char c : m_helpDoc)
     {
-        if (help[i] == '\n')
+        if (c == '\n')
         {
             m_helpDocRows++;
         }
@@ -71,14 +112,14 @@ void PageHelp::DrawData()
     wmove(m_pWin, row, 0);
 
     uint32_t docRow = 0;
-    for (unsigned int i = 0; i < help_len; i++)
+    for (char c : m_helpDoc)
     {
         if (docRow >= m_scrollHelpStartRow)
         {
-            waddch(m_pWin, help[i]);
+            waddch(m_pWin, static_cast<unsigned char>(c));
         }
 
-        if (help[i] == '\n')
+        if (c == '\n')
         {
             docRow++;
             if (docRow > m_scrollHelpStartRow + DATA_ROWS)

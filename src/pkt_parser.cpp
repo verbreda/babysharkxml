@@ -25,6 +25,7 @@
 #include "pkt_parser.h"
 #include "logstore.h"
 #include "pkt_data.h"
+#include <cstdint>
 #include <limits>
 
 std::unique_ptr<PktData> PktParser::ParsePkt(const PktParserCfg *pParserCfg,
@@ -108,34 +109,40 @@ std::unique_ptr<PktData> PktParser::ParsePkt(const PktParserCfg *pParserCfg,
                     return nullptr;
                 }
 
-                if (pField->LengthString() == "ipv4.ihl")
+                // Decode the referenced length value from the schema rather
+                // than protocol-specific special cases: the field declares a
+                // unit (bits per count) and a signed adjustment, giving
+                // lengthBits = unitBits * (value + adjust).
+                const uint32_t unitBits = pField->LengthUnitBits();
+                if (unitBits == 0)
                 {
-                    if (lengthValue < 5)
-                    {
-                        LogError("parser")
-                            << "ERROR: IPv4 IHL is below its minimum";
-                        return nullptr;
-                    }
-                    lengthBits = 32 * (lengthValue - 5);
+                    LogError("parser")
+                        << "ERROR: invalid length unit for field "
+                        << pField->FullName();
+                    return nullptr;
                 }
-                else if (pField->LengthString() == "udp.length")
+
+                const int64_t adjusted = static_cast<int64_t>(lengthValue) +
+                    static_cast<int64_t>(pField->LengthAdjust());
+                if (adjusted < 0)
                 {
-                    if (lengthValue < 8)
-                    {
-                        LogError("parser")
-                            << "ERROR: UDP length is below its header size";
-                        return nullptr;
-                    }
-                    lengthBits = 8 * (lengthValue - 8);
+                    LogError("parser")
+                        << "ERROR: length value for field " << pField->FullName()
+                        << " is below the minimum required by "
+                        << pField->LengthString();
+                    return nullptr;
                 }
-                else
+
+                if (static_cast<uint64_t>(adjusted) >
+                    std::numeric_limits<uint32_t>::max() / unitBits)
                 {
-                    if (lengthValue > std::numeric_limits<uint32_t>::max() / 8)
-                    {
-                        return nullptr;
-                    }
-                    lengthBits = 8 * lengthValue;
+                    LogError("parser")
+                        << "ERROR: length value for field " << pField->FullName()
+                        << " is too large";
+                    return nullptr;
                 }
+
+                lengthBits = unitBits * static_cast<uint32_t>(adjusted);
             }
             else if (lengthBits == 0)
             {

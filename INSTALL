@@ -5,8 +5,9 @@ The pcap_iface_mgr dependency is included as a git submodule. If it is not
 already checked out, run `git submodule update --init --recursive` first.
 
 The Debian package installs the executable at /usr/sbin/babysharkxml and the
-parser/view XML configuration files at /usr/share/babysharkxml/configs.
-Install it with:
+parser/view XML configuration files at /usr/share/babysharkxml/configs, plus
+documentation (README, LICENSE, and the help.txt user guide shown by the Help
+page) at /usr/share/doc/babysharkxml. Install it with:
 
     sudo dpkg -i build/release/babysharkxml_*.deb
 

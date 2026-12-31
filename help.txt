@@ -56,8 +56,15 @@ Config directories
 
 Parser/view XML files are loaded from /usr/share/babysharkxml/configs and
 from ./configs (relative to the current working directory). The file
-passed on the command line, or ~/babyshark.xml by default, stores the
-selected theme and theme colors.
+passed on the command line, or ~/babyshark.xml by default, stores
+appearance only: the selected theme and theme colors. Capture filters and
+the selected interface are per-session state by design and are not saved.
+
+Variable-length parser fields take their length from another field with
+lengthField. The optional lengthUnit (bytes or words32) and lengthAdjust
+(a signed offset added before scaling) describe non-byte units and header
+offsets declaratively; for example the UDP payload uses
+lengthField="udp.length" lengthAdjust="-8".
 
 Capture filters
 

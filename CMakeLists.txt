@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.13)
 
-set(BABYSHARK_VERSION "1.0" CACHE STRING
+set(BABYSHARK_VERSION "1.1" CACHE STRING
     "Application and package version (numeric, optional leading v)")
 string(REGEX REPLACE "^v" "" BABYSHARK_VERSION "${BABYSHARK_VERSION}")
 if(NOT BABYSHARK_VERSION MATCHES "^[0-9]+(\\.[0-9]+)*$")
@@ -13,10 +13,6 @@ project(babysharkxml VERSION ${BABYSHARK_VERSION} LANGUAGES CXX)
 include(CTest)
 find_package(Threads REQUIRED)
 find_package(Curses REQUIRED)
-find_program(XXD_BIN NAMES xxd)
-if(NOT XXD_BIN)
-    message(FATAL_ERROR "xxd is required to generate help.cpp")
-endif()
 find_path(PCAP_INCLUDE_DIR pcap.h)
 find_library(PCAP_LIBRARY pcap)
 if(NOT PCAP_INCLUDE_DIR OR NOT PCAP_LIBRARY)
@@ -73,6 +69,11 @@ add_subdirectory(third_party/pcap_iface_mgr
 
 add_subdirectory(pages)
 
+# Make the user guide available next to the build outputs so the Help page
+# works from the build tree (for example build/debug) without installing.
+configure_file(${CMAKE_SOURCE_DIR}/help.txt
+    ${CMAKE_CURRENT_BINARY_DIR}/help.txt COPYONLY)
+
 add_library(babysharkcore STATIC ${CORE_SOURCES})
 target_include_directories(babysharkcore
     PUBLIC src pages/src ${PCAP_INCLUDE_DIR} ${CURSES_INCLUDE_DIRS})
@@ -81,17 +82,10 @@ target_link_libraries(babysharkcore
     PUBLIC pcap_iface_mgr ${PCAP_LIBRARY} ${CURSES_LIBRARIES} Threads::Threads)
 
 # Build main executable
-add_executable(${CMAKE_PROJECT_NAME} src/main.cpp ${CMAKE_CURRENT_BINARY_DIR}/help.cpp)
+add_executable(${CMAKE_PROJECT_NAME} src/main.cpp)
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE src pages/src)
 target_compile_options(${CMAKE_PROJECT_NAME} PRIVATE -Wall -Wextra -Wvla)
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE pageslib babysharkcore)
-
-add_custom_command(
-    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/help.cpp
-    DEPENDS ${CMAKE_SOURCE_DIR}/help.txt
-    COMMAND ${CMAKE_COMMAND} -E env XXD_BIN=${XXD_BIN}
-            ${CMAKE_SOURCE_DIR}/scripts/gen_help_cpp.sh
-            ${CMAKE_SOURCE_DIR}/help.txt ${CMAKE_CURRENT_BINARY_DIR}/help.cpp)
 
 if(BUILD_TESTING)
     add_executable(babyshark_packet_tests tests/packet_tests.cpp)
@@ -102,8 +96,7 @@ if(BUILD_TESTING)
     add_test(NAME packet_regressions COMMAND babyshark_packet_tests)
 
     add_executable(babyshark_signal_tests
-        tests/signal_tests.cpp
-        ${CMAKE_CURRENT_BINARY_DIR}/help.cpp)
+        tests/signal_tests.cpp)
     target_link_libraries(babyshark_signal_tests PRIVATE pageslib babysharkcore)
     target_compile_options(babyshark_signal_tests PRIVATE -Wall -Wextra -Wvla)
     add_test(NAME signal_shutdown COMMAND babyshark_signal_tests)
@@ -128,8 +121,7 @@ if(BUILD_TESTING)
     add_test(NAME parser_protocols COMMAND babyshark_parser_tests)
 
     add_executable(babyshark_ui_tests
-        tests/ui_tests.cpp
-        ${CMAKE_CURRENT_BINARY_DIR}/help.cpp)
+        tests/ui_tests.cpp)
     target_link_libraries(babyshark_ui_tests PRIVATE pageslib babysharkcore)
     target_compile_options(babyshark_ui_tests PRIVATE -Wall -Wextra -Wvla)
     target_compile_definitions(babyshark_ui_tests PRIVATE
@@ -149,6 +141,7 @@ install(DIRECTORY ${CMAKE_SOURCE_DIR}/configs/
     FILES_MATCHING PATTERN "*.xml")
 
 install(FILES ${CMAKE_SOURCE_DIR}/LICENSE ${CMAKE_SOURCE_DIR}/README.md
+    ${CMAKE_SOURCE_DIR}/help.txt
     DESTINATION "/usr/share/doc/babysharkxml")
 
 # Build debian package

@@ -37,7 +37,9 @@ PktParserCfgField::PktParserCfgField(PktParserCfgFormat *pFormat,
     PktParserCfgNode(pFormat, PktParserCfgNodeTypeField, name),
     m_color(ColorDefault),
     m_pNextNode(nullptr),
-    m_pLengthNode(nullptr)
+    m_pLengthNode(nullptr),
+    m_lengthUnitBits(8),
+    m_lengthAdjust(0)
 {
     m_dataType = DataTypeFromString(dataType);
     m_dataFormat = DataFormatFromString(dataFormat);
@@ -62,7 +64,9 @@ PktParserCfgField::PktParserCfgField(PktParserCfgFormat *pFormat,
     PktParserCfgNode(pFormat, PktParserCfgNodeTypeField, name),
     m_color(ColorDefault),
     m_pNextNode(nullptr),
-    m_pLengthNode(nullptr)
+    m_pLengthNode(nullptr),
+    m_lengthUnitBits(8),
+    m_lengthAdjust(0)
 {
     m_dataType = DataTypeFromString(dataType);
     m_dataFormat = DataFormatFromString(dataFormat);

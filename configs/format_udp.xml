@@ -3,5 +3,5 @@
     <field name="dst-port" type="unsigned" format="dec" lengthBytes="2" hash="true" />
     <field name="length" type="unsigned" format="dec" lengthBytes="2" />
     <field name="checksum" type="unsigned" format="hex" lengthBytes="2" default="0" />
-    <field name="payload" type="bytearray" format="hex" lengthField="udp.length" next="DONE" />
+    <field name="payload" type="bytearray" format="hex" lengthField="udp.length" lengthUnit="bytes" lengthAdjust="-8" next="DONE" />
 </format>

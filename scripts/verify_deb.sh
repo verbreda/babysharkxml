@@ -29,6 +29,7 @@ test -x "${TMPDIR}/usr/sbin/babysharkxml"
 test -f "${TMPDIR}/usr/share/babysharkxml/configs/format_ethernet.xml"
 test -f "${TMPDIR}/usr/share/babysharkxml/configs/view_l2.xml"
 test -f "${TMPDIR}/usr/share/babysharkxml/configs/view_l3.xml"
+test -f "${TMPDIR}/usr/share/doc/babysharkxml/help.txt"
 if find "${TMPDIR}/usr/share/babysharkxml/configs" -name 'tx_*.xml' \
         -print -quit | grep -q .; then
     echo "Debian package should not install transmit configs" >&2

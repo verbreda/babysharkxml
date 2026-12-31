@@ -46,6 +46,8 @@ class PktParserCfgField : public PktParserCfgNode
 
     PktParserCfgNode *m_pNextNode;
     PktParserCfgNode *m_pLengthNode;
+    uint32_t m_lengthUnitBits;
+    int32_t m_lengthAdjust;
     PktFieldSchema m_schema;
 
   public:
@@ -122,6 +124,30 @@ class PktParserCfgField : public PktParserCfgNode
     {
         return m_lengthString;
     };
+
+    // Declarative length decoding for dynamic (lengthField) fields: the
+    // referenced length value has the signed adjustment added, then is scaled
+    // by the unit size in bits. Defaults are bytes (8 bits) and adjustment 0,
+    // so a plain "bytes" length needs no extra attributes.
+    inline uint32_t LengthUnitBits(void) const
+    {
+        return m_lengthUnitBits;
+    }
+
+    void SetLengthUnitBits(uint32_t lengthUnitBits)
+    {
+        m_lengthUnitBits = lengthUnitBits;
+    }
+
+    inline int32_t LengthAdjust(void) const
+    {
+        return m_lengthAdjust;
+    }
+
+    void SetLengthAdjust(int32_t lengthAdjust)
+    {
+        m_lengthAdjust = lengthAdjust;
+    }
 
     bool SetDefaultValue(const std::string &defaultValueStr);
 

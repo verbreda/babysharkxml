@@ -1,6 +1,6 @@
 {
   "name": "babysharkxml",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "BabyShark is a text-based GUI network monitoring and debug tool. It is designed to be used on embedded linux systems where a display manager is not supported or X11 forwarding is too much of a pain or insecure. It fills the gap between a full featured WireShark and an overly complicated command line tool like TShark or TCPDump.",
   "main": "index.js",
   "scripts": {

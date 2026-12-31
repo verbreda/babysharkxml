@@ -916,6 +916,14 @@ int main()
                 "lengthBytes=\"1\" lengthBits=\"8\"/></format>",
                 "<format name=\"eth\"><field name=\"a\" type=\"unsigned\" "
                 "lengthField=\"eth.b\" lengthBytes=\"1\"/></format>",
+                "<format name=\"eth\"><field name=\"a\" type=\"bytearray\" "
+                "lengthBytes=\"1\" lengthUnit=\"bytes\"/></format>",
+                "<format name=\"eth\"><field name=\"b\" type=\"unsigned\" "
+                "lengthBytes=\"1\"/><field name=\"a\" type=\"bytearray\" "
+                "lengthField=\"eth.b\" lengthUnit=\"nibbles\"/></format>",
+                "<format name=\"eth\"><field name=\"b\" type=\"unsigned\" "
+                "lengthBytes=\"1\"/><field name=\"a\" type=\"bytearray\" "
+                "lengthField=\"eth.b\" lengthAdjust=\"nope\"/></format>",
                 "<format name=\"eth\"><field name=\"a\" type=\"unsigned\" "
                 "lengthBytes=\"9\"/></format>",
                 "<format name=\"eth\"><decision name=\"d\"/></format>",
@@ -956,6 +964,44 @@ int main()
                         std::to_string(idx) + ")");
                 ++idx;
             }
+
+            // Declarative dynamic lengths: a custom unit and adjustment shift
+            // the following field without any protocol-specific name checks
+            // in the parser.
+            WriteTempFile(cfgPath, R"XML(
+<formats>
+  <format name="eth">
+    <field name="dst-mac" type="mac-address" lengthBytes="6" next="noProto" />
+  </format>
+  <format name="noProto">
+    <field name="count" type="unsigned" lengthBytes="1" />
+    <field name="options" type="bytearray" lengthField="noProto.count"
+        lengthUnit="words32" lengthAdjust="-1" />
+    <field name="marker" type="unsigned" lengthBytes="1" next="DONE" />
+  </format>
+</formats>
+)XML");
+            PktParserCfg unitsCfg;
+            Check(unitsCfg.LoadFile(cfgPath.string()) == 0 &&
+                    unitsCfg.ProcessConfig() == 0,
+                "declarative length config failed to load");
+            const PktParserCfgField *optionsField =
+                unitsCfg.FindFieldByName("noProto.options");
+            Check(optionsField != nullptr &&
+                    optionsField->LengthUnitBits() == 32 &&
+                    optionsField->LengthAdjust() == -1,
+                "declarative length metadata was not preserved");
+            // count = 3 -> (3 - 1) * 32 bits = 8 option bytes, then marker.
+            std::vector<uint8_t> unitPacket(6 + 1 + 8 + 1, 0);
+            unitPacket[6] = 3;
+            unitPacket[15] = 77;
+            std::unique_ptr<PktData> unitParsed = PktParser::ParsePkt(&unitsCfg,
+                0,
+                unitPacket.data(),
+                static_cast<uint32_t>(unitPacket.size()));
+            Check(unitParsed != nullptr &&
+                    unitParsed->StringAt("noProto.marker") == "77",
+                "declarative length unit/adjustment decoded the wrong width");
 
             WriteTempFile(cfgPath, R"XML(
 <format name="eth">

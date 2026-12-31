@@ -491,7 +491,7 @@ int main()
 <format name="ipv4">
   <field name="version" type="unsigned" lengthBits="4" />
   <field name="ihl" type="unsigned" lengthBits="4" />
-  <field name="options" type="bytearray" lengthField="ipv4.ihl" />
+  <field name="options" type="bytearray" lengthField="ipv4.ihl" lengthUnit="words32" lengthAdjust="-5" />
   <field name="marker" type="unsigned" lengthBits="8" next="DONE" />
 </format>
 )XML";
@@ -538,7 +538,8 @@ int main()
             Check(parseLogs.size() == 1 &&
                     parseLogs[0].severity == LogSeverity::Error &&
                     parseLogs[0].module == "parser" &&
-                    parseLogs[0].message.find("IPv4 IHL") !=
+                    parseLogs[0].message.find(
+                        "below the minimum required by ipv4.ihl") !=
                         std::string::npos,
                 "parser error was not routed to the log store");
         }

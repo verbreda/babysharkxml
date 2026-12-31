@@ -28,7 +28,6 @@ Prerequisites (Debian/Ubuntu package names):
 * `libc6-dev`
 * `libpcap-dev` (>= 1.5 for `pcap_set_immediate_mode()`)
 * `libncurses-dev` (>= 6.0)
-* `xxd`
 * `libcap2-bin`, `dpkg-dev` and `file` when building the Debian package
 
 The `pcap_iface_mgr` library is vendored as the
@@ -57,7 +56,7 @@ cpack --config build/CPackConfig.cmake -G DEB
 
 Useful CMake options:
 
-* `BABYSHARK_VERSION` — numeric application/package version (default `1.0`;
+* `BABYSHARK_VERSION` — numeric application/package version (default `1.1`;
   release tags use the tag version without the leading `v`)
 * `BABYSHARK_WERROR` — treat compiler warnings as errors (default `OFF`)
 * `BABYSHARK_SANITIZE` — build with AddressSanitizer and UBSan (default `OFF`)
@@ -140,10 +139,24 @@ All `.xml` files found in those directories are loaded. Parser format files
 contain `<format>` elements with `<field>` and `<decision>` children, either
 directly under a `<format>` root or grouped inside a `<formats>` wrapper root;
 view files contain `<tables>` with `<table>` and `<column>` definitions. The file
-passed on the command line (or `~/babyshark.xml`) stores the selected theme
-and theme colors. Press `L` in the application to reload parser/view configs
-(including rebuilding table pages) and `S` to save the theme selection to that
-file.
+passed on the command line (or `~/babyshark.xml`) stores application
+appearance: the selected theme and theme colors. Press `L` in the application
+to reload parser/view configs (including rebuilding table pages) and `S` to
+save that appearance to the file. Capture filters and the selected interface
+are per-session state by design and are not written to the config file.
+
+The in-application Help page reads the user guide from
+`/usr/share/doc/babysharkxml/help.txt` (installed) or `./help.txt`. CMake also
+places a copy of `help.txt` next to the build outputs, so Help works when
+running from the build tree without installing.
+
+Variable-length fields take their length from another field with
+`lengthField`. The optional `lengthUnit` (`bytes`, the default, or `words32`)
+and `lengthAdjust` (a signed offset added to the referenced value before it is
+scaled) describe non-byte units and header offsets declaratively, so new
+protocols need no parser code changes. For example, the IPv4 options field uses
+`lengthField="ipv4.ihl" lengthUnit="words32" lengthAdjust="-5"` and the UDP
+payload uses `lengthField="udp.length" lengthAdjust="-8"`.
 
 Errors and status notices are shown briefly in the input line at the bottom of
 the screen instead of blocking the UI. The views, capture, and keyboard input
@@ -156,7 +169,8 @@ package installs:
 
 * the executable at `/usr/sbin/babysharkxml`
 * parser and view XML files at `/usr/share/babysharkxml/configs`
-* documentation at `/usr/share/doc/babysharkxml`
+* documentation at `/usr/share/doc/babysharkxml`, including `help.txt`, the user
+  guide shown by the in-application Help page
 
 The package postinst grants `cap_net_raw,cap_net_admin=eip` to the installed
 binary when `libcap2-bin` is available. A local `cmake --install` does not run

@@ -13,7 +13,7 @@
     <field name="src-address" type="ipv4-address" lengthBytes="4" hash="true" />
     <field name="dst-address" type="ipv4-address" lengthBytes="4" hash="true" />
 
-    <field name="options" type="bytearray" format="hex" default="" lengthField="ipv4.ihl" />
+    <field name="options" type="bytearray" format="hex" default="" lengthField="ipv4.ihl" lengthUnit="words32" lengthAdjust="-5" />
 
     <decision name="IsUdp" compareField="ipv4.protocol"
         compareValue="17" trueNext="udp" />

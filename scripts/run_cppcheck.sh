@@ -34,7 +34,7 @@ cppcheck src \
     -Ithird_party/pcap_iface_mgr/include \
     "${COMPILER_INCLUDES[@]}" \
     --relative-paths="${ROOT_PATH}" \
-    -DVERSION=\"${BABYSHARK_VERSION:-1.0}\" \
+    -DVERSION=\"${BABYSHARK_VERSION:-1.1}\" \
     -D__linux__ \
     -q \
     --check-level=exhaustive \

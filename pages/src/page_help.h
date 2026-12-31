@@ -29,10 +29,13 @@ SOFTWARE.
 #include "draw_common.h"
 #include "page_base.h"
 
+#include <string>
+
 class PageHelp : public PageBase
 {
     uint32_t m_scrollHelpStartRow;
     uint32_t m_helpDocRows;
+    std::string m_helpDoc;
 
   public:
     explicit PageHelp(WINDOW *pWin, uint32_t rows, uint32_t cols, Data &data);
